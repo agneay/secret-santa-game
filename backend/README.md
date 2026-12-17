@@ -74,7 +74,7 @@ Context values (in `cdk.json` or with `-c key=value`):
 | Key | Meaning |
 | --- | --- |
 | `stage` | `sandbox` (default; data deleted on destroy) or `demo` (tables and user pool kept and protected) |
-| `aiBaseUrl` | Deeraj's AI API base URL. Empty: `giftIdeas` and `myVoiceLine` return mock answers |
+| `aiBaseUrl` | Deeraj's AI API base URL, a Lambda function URL (`https://<id>.lambda-url.<region>.on.aws`). Requests are signed for the Region in its hostname, since account D is in ap-southeast-2. Empty: `giftIdeas` and `myVoiceLine` return mock answers |
 | `aiAccountId` | Account D's ID, so our Lambdas may call its function URLs |
 | `alarmEmail` | Optional. Alarm emails go here (confirm the subscription email) |
 

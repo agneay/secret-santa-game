@@ -239,15 +239,25 @@ export class ApiStack extends Stack {
 
     // Calling Deeraj's function URLs needs permission on both sides: here, and in his
     // resource policy in account D (he allows the role ARNs printed below).
+    // Account D has its own Region (ap-southeast-2), so the ARN uses D's Region, not ours.
     if (config.aiAccountId) {
-      const invokeAi = new PolicyStatement({
+      const aiFunctions = `arn:aws:lambda:${config.aiRegion || '*'}:${config.aiAccountId}:function:*`;
+      const invokeAiUrl = new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ['lambda:InvokeFunctionUrl'],
-        resources: [`arn:aws:lambda:${this.region}:${config.aiAccountId}:function:*`],
+        resources: [aiFunctions],
         conditions: { StringEquals: { 'lambda:FunctionUrlAuthType': 'AWS_IAM' } },
       });
-      giftIdeasFn.addToRolePolicy(invokeAi);
-      voiceLineFn.addToRolePolicy(invokeAi);
+      // Newer function URLs also check lambda:InvokeFunction on the caller.
+      const invokeAiFn = new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['lambda:InvokeFunction'],
+        resources: [aiFunctions],
+      });
+      for (const fn of [giftIdeasFn, voiceLineFn]) {
+        fn.addToRolePolicy(invokeAiUrl);
+        fn.addToRolePolicy(invokeAiFn);
+      }
     }
 
     const lambdaResolver = (typeName: string, fieldName: string, dataSource: LambdaDataSource) =>
