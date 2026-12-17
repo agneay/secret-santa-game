@@ -8,6 +8,7 @@ import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import type { AppSyncResolverEvent } from 'aws-lambda';
 import { AssignmentItem, callerId, ddb, GameError, loadGroup, tableNames } from './shared/data';
 import { signedPostJson } from './shared/signed-fetch';
+import { voiceLineText } from './shared/voice-text';
 
 interface VoiceLine {
   url: string;
@@ -29,7 +30,7 @@ export const handler = async (event: AppSyncResolverEvent<{ groupId: string }>):
   const assignment = Item as AssignmentItem | undefined;
   if (!assignment) throw new GameError("You don't have an assignment in this group", 'NotFound');
 
-  const text = `Ho ho ho! You drew ${assignment.receiverName}!`;
+  const text = voiceLineText(assignment.receiverName);
 
   const baseUrl = process.env.AI_BASE_URL;
   if (!baseUrl) {
