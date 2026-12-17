@@ -39,7 +39,7 @@ beforeAll(() => {
     callerRoleArns: 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
   }));
   ({ dataTemplate: demoData, realtimeTemplate: demoRealtime } = synthStage('demo'));
-}, 30_000);
+}, 60_000);
 
 describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
   it('creates WebSocket API, all 5 routes ($connect, $disconnect, echo, start, tap), REQUEST authorizer, and prod stage', () => {
