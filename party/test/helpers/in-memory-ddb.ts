@@ -56,16 +56,26 @@ export function createInMemoryDdb(options?: { pkField?: string; skField?: string
     if (cond.includes('connectionId = :cid') && current?.connectionId !== vals[':cid']) {
       return false;
     }
-    if (cond.includes('#status = :lobby') && current?.status !== vals[':lobby']) {
-      return false;
-    }
-    if (cond.includes('#status = :running') && current?.status !== vals[':running']) {
-      return false;
-    }
-    if (cond.includes('#status = :finalizing') && current?.status !== vals[':finalizing']) {
-      return false;
+    if (cond.includes('#status = :lobby OR #status = :completed')) {
+      if (current?.status !== vals[':lobby'] && current?.status !== vals[':completed']) return false;
+    } else {
+      if (cond.includes('#status = :lobby') && current?.status !== vals[':lobby']) {
+        return false;
+      }
+      if (cond.includes('#status = :running') && current?.status !== vals[':running']) {
+        return false;
+      }
+      if (cond.includes('#status = :finalizing') && current?.status !== vals[':finalizing']) {
+        return false;
+      }
     }
     if (cond.includes('lastSeq < :seq') && current?.lastSeq !== undefined && (current.lastSeq as number) >= (vals[':seq'] as number)) {
+      return false;
+    }
+    if (cond.includes('attribute_not_exists(lastTapAtMs)') && current?.lastTapAtMs !== undefined) {
+      return false;
+    }
+    if (cond.includes('lastTapAtMs = :expectedTapAtMs') && current?.lastTapAtMs !== vals[':expectedTapAtMs']) {
       return false;
     }
     if (cond.includes('lastTapAtMs <= :minPrevTapMs') && current?.lastTapAtMs !== undefined && (current.lastTapAtMs as number) > (vals[':minPrevTapMs'] as number)) {

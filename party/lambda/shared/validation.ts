@@ -2,6 +2,7 @@ export const ID_RE = /^[A-Za-z0-9:_-]{1,64}$/;
 export const MAX_WS_PAYLOAD_BYTES = 1024; // 1 KB message check per docs/party-architecture.md
 export const MAX_PARTY_PLAYERS = 12;
 export const MAX_TAPS_PER_MESSAGE = 6;
+export const MAX_TAPS_PER_SECOND = 24;
 export const MAX_RAW_TAPS_INPUT = 1000;
 
 export class ValidationError extends Error {
@@ -57,6 +58,17 @@ export function parseEchoPayload(rawBody: string | null | undefined): EchoReques
   return { action: 'echo', message: obj.message };
 }
 
+export function parseSyncPayload(rawBody: string | null | undefined): { action: 'sync' } {
+  if (rawBody === undefined || rawBody === null || !rawBody.trim()) {
+    return { action: 'sync' };
+  }
+  const obj = parseJsonObject(rawBody);
+  if (obj.action !== 'sync') {
+    throw new ValidationError('Unsupported action; expected "sync"', 'UNSUPPORTED_ACTION');
+  }
+  return { action: 'sync' };
+}
+
 export function parseStartPayload(rawBody: string | null | undefined): { action: 'start' } {
   const obj = parseJsonObject(rawBody);
   if (obj.action !== 'start') {
@@ -89,6 +101,25 @@ export function parseTapPayload(rawBody: string | null | undefined): TapRequestP
 
 export function capTapCount(n: number): number {
   return Math.min(n, MAX_TAPS_PER_MESSAGE);
+}
+
+/**
+ * Caps a tap batch both per-message (max 6) and by elapsed time since the previous tap
+ * at 24 taps/sec (minimum 1) so jittery Wi-Fi / mobile batches are accepted rather than dropped.
+ */
+export function capTapByElapsed(
+  n: number,
+  lastTapAtMs: number | undefined,
+  nowMs: number,
+  maxTapsPerSecond = MAX_TAPS_PER_SECOND,
+): number {
+  const perMessageCap = capTapCount(n);
+  if (typeof lastTapAtMs !== 'number' || !Number.isFinite(lastTapAtMs)) {
+    return perMessageCap;
+  }
+  const elapsedMs = Math.max(0, nowMs - lastTapAtMs);
+  const elapsedCap = Math.max(1, Math.ceil((elapsedMs / 1000) * maxTapsPerSecond));
+  return Math.min(perMessageCap, elapsedCap);
 }
 
 export interface CreatePartyRequest {

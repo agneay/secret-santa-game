@@ -14,7 +14,6 @@ export interface PartyStageConfig {
   region: string;
   account?: string;
   mock: boolean;
-  callerAccountId?: string;
   callerRoleArns: string[];
   leaderboardCallerRoleArns: string[];
   stackPrefix: string;
@@ -67,11 +66,6 @@ export function readStageConfig(scope: Construct): PartyStageConfig {
     throw new Error(`Invalid AWS account ID "${rawAccount}". Expected a 12-digit numeric AWS account ID.`);
   }
 
-  const callerAccountId = get('callerAccountId');
-  if (callerAccountId && !ACCOUNT_RE.test(callerAccountId)) {
-    throw new Error(`Invalid callerAccountId "${callerAccountId}". Expected a 12-digit numeric AWS account ID.`);
-  }
-
   const callerRoleArns = parseRoleArnList(get('callerRoleArns'), 'callerRoleArns');
   const explicitLeaderboardRoles = parseRoleArnList(get('leaderboardCallerRoleArns'), 'leaderboardCallerRoleArns');
   const leaderboardCallerRoleArns = explicitLeaderboardRoles.length ? explicitLeaderboardRoles : callerRoleArns;
@@ -83,7 +77,6 @@ export function readStageConfig(scope: Construct): PartyStageConfig {
     region,
     account: rawAccount || undefined,
     mock: get('mock') === 'true',
-    callerAccountId: callerAccountId || undefined,
     callerRoleArns,
     leaderboardCallerRoleArns,
     stackPrefix: `SecretSanta-${stage}-Party`,

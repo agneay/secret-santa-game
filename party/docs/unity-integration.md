@@ -40,23 +40,31 @@ Before connecting to the party WebSocket:
 
 All client frames must be valid JSON objects `<= 1024` bytes (`MAX_WS_PAYLOAD_BYTES`) with `"action"`.
 
-### 3.1 Start Round (`action: "start"`)
-Allowed when party status is `LOBBY` and at least **2** players are `CONNECTED`. Any connected player in the party may send this.
+### 3.1 Initial & Reconnect Sync (`action: "sync"`)
+Because API Gateway cannot push frames to a socket while `$connect` is still completing the handshake, clients **must send `sync` immediately inside `onOpen`** and again after every reconnect. The server replies directly to the caller with:
+- Current `lobby` frame, and
+- If a round is `RUNNING`, the active `countdown` + `progress` frames (or `results` if the last round is `COMPLETED`).
+
+```json
+{ "action": "sync" }
+```
+
+### 3.2 Start Round (`action: "start"`)
+Allowed when party status is `LOBBY` (or `COMPLETED` to play another round) and at least **2** players are `CONNECTED`. Starting from `COMPLETED` resets all player `score`, `lastSeq`, `lastTapAtMs`, and `badges`, increments `round`, and starts a fresh 5 s countdown + 60 s round. Any connected player in the party may send this.
 ```json
 { "action": "start" }
 ```
 
-### 3.2 Tap Batch (`action: "tap"`)
+### 3.3 Tap Batch (`action: "tap"`)
 Batch player taps locally every **250 ms** rather than sending one WebSocket frame per tap.
-- `n`: positive integer (`1..1000`). Server caps effective score increment per message at **`6`** (`min(n, 6)`), giving a maximum server-accepted rate of ~24 taps/sec at 250 ms intervals. Fractional, `<= 0`, or non-numeric values are rejected.
-- `seq`: strictly increasing positive integer (`1, 2, 3, ...`) per player across the session. Replayed or out-of-order sequence numbers (`seq <= lastSeq`) are rejected.
-- **Rate limit:** Minimum server-enforced interval between accepted `tap` messages is `150 ms`.
+- `n`: positive integer (`1..1000`). Server caps accepted taps per batch using `min(n, 6, ceil(elapsedSec * 24))` (minimum `1` after the first batch) so jittery Wi-Fi / mobile batches arriving < 150 ms apart are **not dropped**, while keeping the ~24 taps/sec anti-cheat ceiling. Fractional, `<= 0`, or non-numeric values are rejected.
+- `seq`: strictly increasing positive integer (`1, 2, 3, ...`) within each round (`lastSeq` resets when starting a new round from `COMPLETED`). Replayed or out-of-order sequence numbers (`seq <= lastSeq`) are rejected.
 
 ```json
 { "action": "tap", "n": 5, "seq": 12 }
 ```
 
-### 3.3 Development Echo (`action: "echo"`)
+### 3.4 Development Echo (`action: "echo"`)
 Available for connectivity verification only:
 ```json
 { "action": "echo", "message": "ping" }
@@ -133,15 +141,15 @@ Broadcast once when the Step Functions 60-second round timer completes finalizat
 | --- | --- |
 | `EMPTY_BODY` / `INVALID_JSON` / `INVALID_MESSAGE` | Malformed client payload; fix serialization |
 | `MESSAGE_TOO_LARGE` | Payload exceeded 1024 bytes; trim payload |
-| `UNSUPPORTED_ACTION` | Unknown `action`; only `start`, `tap`, `echo` exist |
+| `UNSUPPORTED_ACTION` | Unknown `action`; only `sync`, `start`, `tap`, `echo` exist |
 | `NOT_ENOUGH_PLAYERS` | Fewer than 2 connected players; wait in `LOBBY` |
-| `ROUND_ALREADY_STARTED` | Round already `RUNNING` / `COMPLETED`; ignore duplicate start click |
+| `ROUND_ALREADY_STARTED` | Round already `RUNNING` or `FINALIZING`; ignore duplicate start click |
 | `ROUND_NOT_RUNNING` | `tap` sent when not `RUNNING`; stop tap loop |
 | `ROUND_NOT_STARTED` | `tap` sent during 5 s countdown; wait until `startsAt` |
 | `ROUND_ENDED` | `tap` sent after `endsAt`; wait for `results` frame |
 | `INVALID_TAP` / `INVALID_SEQ` | Non-integer or negative `n` / `seq` |
 | `DUPLICATE_SEQ` | Sequence already processed; advance `seq` monotonically |
-| `RATE_LIMITED` | Sent faster than 150 ms; maintain >= 250 ms batch interval |
+| `TAP_CONFLICT` | Rare concurrent tap update race; retry with next `seq` |
 | `PARTY_EXPIRED` | Session TTL elapsed; return to group lobby |
 
 ---
@@ -149,10 +157,10 @@ Broadcast once when the Step Functions 60-second round timer completes finalizat
 ## 5. Client-Side State Transitions & Reconnection
 
 ```text
-CONNECTING --($connect ok)--> LOBBY --(countdown)--> COUNTDOWN --(now >= startsAt)--> RUNNING --(results)--> COMPLETED
+CONNECTING --($connect + sync)--> LOBBY --(countdown)--> COUNTDOWN --(now >= startsAt)--> RUNNING --(results)--> COMPLETED --(start replay)--> COUNTDOWN
 ```
 
-- **Reconnection:** Reconnect with exponential backoff (e.g., 1 s, 2 s, 4 s) using the **same** `{ gameSessionId, endpoint, playerSessionId }` ticket. `$connect` atomically replaces the old `connectionId` so the token remains bound to one active socket. Keep `seq` monotonically increasing across reconnects (`seq` does not reset to 1 mid-round!).
+- **Reconnection:** Reconnect with exponential backoff (e.g., 1 s, 2 s, 4 s) using the **same** `{ gameSessionId, endpoint, playerSessionId }` ticket. `$connect` atomically replaces the old `connectionId`, closes the superseded socket via `@connections DELETE`, and Unity should immediately send `{"action":"sync"}` to restore current state (`lobby` + active `countdown`/`progress` or `results`). Keep `seq` monotonically increasing within a round (`seq` resets cleanly on a new round started from `COMPLETED`).
 - **Heartbeat:** API Gateway WebSocket idle timeout is 10 minutes; a 60-second round with 250 ms tap batches needs no extra heartbeat, though clients idle in lobby for > 5 minutes can send a lightweight `echo` if needed.
 
 ---
@@ -160,4 +168,4 @@ CONNECTING --($connect ok)--> LOBBY --(countdown)--> COUNTDOWN --(now >= startsA
 ## 6. Pending Team Decisions
 
 1. **Leaderboard Read Path for Unity (`GET /leaderboard`):** Team must confirm whether Unity calls an AppSync proxy in Account A (`leaderboard(groupId)`) or invokes Account C directly with Cognito Identity Pool IAM credentials.
-2. **Badge Rules Sign-Off:** Currently `"fast-unwrapper"` (top scorer(s) > 0), `"speed-demon"` (`score >= 150`), and `"participant"` (`score >= 1`) are **proposed configurable defaults** pending team approval.
+2. **Badge Rules Sign-Off:** Currently `"fast-unwrapper"` (top scorer(s) > 0), `"speed-demon"` (`score >= 600`), and `"participant"` (`score >= 1`) are **proposed configurable defaults** pending team approval.

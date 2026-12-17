@@ -9,6 +9,7 @@ import { broadcastToParty } from '../lambda/utils/broadcast';
 import { handleConnect } from '../lambda/websocket/connect';
 import { handleDisconnect } from '../lambda/websocket/disconnect';
 import { handleStart } from '../lambda/websocket/start';
+import { handleSync } from '../lambda/websocket/sync';
 import { handleTap } from '../lambda/websocket/tap';
 import { createInMemoryDdb } from './helpers/in-memory-ddb';
 
@@ -50,8 +51,8 @@ afterEach(() => {
 describe('Scoring & badge rules', () => {
   it('ranks deterministically, handles ties fairly, and handles zero-score rounds', () => {
     const tied = calculatePartyResults([
-      { PK: 'PARTY#p', SK: 'PLAYER#u-b', partyId: 'p', groupId: 'g', userId: 'u-b', tokenHash: 'h', connectionStatus: 'CONNECTED', score: 160, createdAt: '', updatedAt: '', expiresAt: 1 },
-      { PK: 'PARTY#p', SK: 'PLAYER#u-a', partyId: 'p', groupId: 'g', userId: 'u-a', tokenHash: 'h', connectionStatus: 'CONNECTED', score: 160, createdAt: '', updatedAt: '', expiresAt: 1 },
+      { PK: 'PARTY#p', SK: 'PLAYER#u-b', partyId: 'p', groupId: 'g', userId: 'u-b', tokenHash: 'h', connectionStatus: 'CONNECTED', score: 610, createdAt: '', updatedAt: '', expiresAt: 1 },
+      { PK: 'PARTY#p', SK: 'PLAYER#u-a', partyId: 'p', groupId: 'g', userId: 'u-a', tokenHash: 'h', connectionStatus: 'CONNECTED', score: 610, createdAt: '', updatedAt: '', expiresAt: 1 },
       { PK: 'PARTY#p', SK: 'PLAYER#u-c', partyId: 'p', groupId: 'g', userId: 'u-c', tokenHash: 'h', connectionStatus: 'CONNECTED', score: 25, createdAt: '', updatedAt: '', expiresAt: 1 },
     ]);
     expect(tied.winner).toBe('u-a');
@@ -201,7 +202,7 @@ describe('start & tap route edge cases', () => {
     expect(dup).toMatchObject({ statusCode: 409 });
   });
 
-  it('validates tap window, tap cap (6), negative/fractional values, sequence replay, rate limit, and 250ms throttling', async () => {
+  it('validates tap window, tap cap (6), elapsed-time jitter cap, negative/fractional values, sequence replay, and 250ms throttling', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const startsAtMs = BASE_MS + 5000;
     const endsAtMs = startsAtMs + 60_000;
@@ -287,30 +288,31 @@ describe('start & tap route edge cases', () => {
     expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(6);
     expect(frames.at(-1)).toMatchObject({ type: 'progress', scores: { 'u-1': 6 } });
 
-    // Rate-limited if < 150ms later.
-    const rateLimited = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 2, seq: 2 })), {
+    // Rapid jittery batch 40ms later is NOT dropped; elapsed cap allows ceil(0.04 * 24) = 1 tap.
+    const countAfterFirst = frames.length;
+    const rapidBurst = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 6, seq: 2 })), {
       ddb,
       tableName: 'S',
       createSender,
-      now: () => new Date(startsAtMs + 1050),
+      now: () => new Date(startsAtMs + 1040),
     });
-    expect(rateLimited).toMatchObject({ statusCode: 429 });
-    expect(frames.at(-1)).toMatchObject({ type: 'error', code: 'RATE_LIMITED' });
+    expect(rapidBurst).toEqual({ statusCode: 200 });
+    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(7);
+    expect(frames.length).toBe(countAfterFirst); // Throttled within 250ms broadcast window!
 
-    // Within 250ms broadcast throttle (at +200ms) -> score updates, NO second progress broadcast!
-    const countBefore = frames.length;
-    const throttledOk = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 4, seq: 2 })), {
+    // Batch 200ms later (at +1240ms) allows min(4, 6, ceil(0.2 * 24)=5) = 4, still within 250ms broadcast throttle.
+    const throttledOk = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 4, seq: 3 })), {
       ddb,
       tableName: 'S',
       createSender,
-      now: () => new Date(startsAtMs + 1200),
+      now: () => new Date(startsAtMs + 1240),
     });
     expect(throttledOk).toEqual({ statusCode: 200 });
-    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(10);
-    expect(frames.length).toBe(countBefore);
+    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(11);
+    expect(frames.length).toBe(countAfterFirst);
 
-    // Replay seq <= 2 rejected.
-    const replay = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 3, seq: 2 })), {
+    // Replay seq <= 3 rejected.
+    const replay = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 3, seq: 3 })), {
       ddb,
       tableName: 'S',
       createSender,
@@ -318,6 +320,176 @@ describe('start & tap route edge cases', () => {
     });
     expect(replay).toMatchObject({ statusCode: 409 });
     expect(frames.at(-1)).toMatchObject({ type: 'error', code: 'DUPLICATE_SEQ' });
+  });
+
+  it('supports sync for joining/reconnecting players across LOBBY, RUNNING, and COMPLETED', async () => {
+    const { ddb, store } = createInMemoryDdb({
+      initial: {
+        'PARTY#p1|META': {
+          PK: 'PARTY#p1',
+          SK: 'META',
+          partyId: 'p1',
+          groupId: 'g1',
+          status: 'LOBBY',
+          round: 0,
+          expiresAt: 9999999999,
+        },
+        'PARTY#p1|PLAYER#u-1': {
+          PK: 'PARTY#p1',
+          SK: 'PLAYER#u-1',
+          partyId: 'p1',
+          groupId: 'g1',
+          userId: 'u-1',
+          connectionId: 'c-1',
+          connectionStatus: 'CONNECTED',
+          score: 0,
+          expiresAt: 9999999999,
+        },
+        'PARTY#p1|PLAYER#u-2': {
+          PK: 'PARTY#p1',
+          SK: 'PLAYER#u-2',
+          partyId: 'p1',
+          groupId: 'g1',
+          userId: 'u-2',
+          connectionStatus: 'PENDING',
+          score: 0,
+          expiresAt: 9999999999,
+        },
+        'CONN#c-1|META': {
+          PK: 'CONN#c-1',
+          SK: 'META',
+          connectionId: 'c-1',
+          partyId: 'p1',
+          groupId: 'g1',
+          userId: 'u-1',
+          expiresAt: 9999999999,
+        },
+      },
+    });
+    const delivered: Array<{ cid: string; data: unknown }> = [];
+    const createSender = () => ({
+      postToConnection: vi.fn(async (cid: string, data: unknown) => {
+        delivered.push({ cid, data });
+        return 'sent' as const;
+      }),
+    });
+
+    // LOBBY -> sends lobby snapshot directly to caller.
+    await expect(
+      handleSync(wsMsgEvent('c-1', JSON.stringify({ action: 'sync' })), {
+        ddb,
+        tableName: 'S',
+        createSender,
+        now: () => new Date(BASE_MS),
+      }),
+    ).resolves.toEqual({ statusCode: 200 });
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({
+      cid: 'c-1',
+      data: {
+        type: 'lobby',
+        players: [
+          { userId: 'u-1', connected: true },
+          { userId: 'u-2', connected: false },
+        ],
+      },
+    });
+
+    // RUNNING -> sends lobby + countdown + progress.
+    delivered.length = 0;
+    store.set('PARTY#p1|META', {
+      ...store.get('PARTY#p1|META')!,
+      status: 'RUNNING',
+      round: 1,
+      startsAt: new Date(BASE_MS + 5000).toISOString(),
+      endsAt: new Date(BASE_MS + 65_000).toISOString(),
+    });
+    store.set('PARTY#p1|PLAYER#u-1', { ...store.get('PARTY#p1|PLAYER#u-1')!, score: 18 });
+    await handleSync(wsMsgEvent('c-1', ''), {
+      ddb,
+      tableName: 'S',
+      createSender,
+      now: () => new Date(BASE_MS + 10_000),
+    });
+    expect(delivered.map((d) => (d.data as { type: string }).type)).toEqual(['lobby', 'countdown', 'progress']);
+    expect(delivered[2].data).toMatchObject({ type: 'progress', round: 1, scores: { 'u-1': 18, 'u-2': 0 } });
+  });
+
+  it('allows restarting a new round from COMPLETED and resets player score/seq/lastTapAtMs atomically', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const stateDb = createInMemoryDdb({
+      initial: {
+        'PARTY#p1|META': {
+          PK: 'PARTY#p1',
+          SK: 'META',
+          partyId: 'p1',
+          groupId: 'g1',
+          status: 'COMPLETED',
+          round: 1,
+          winnerId: 'u-1',
+          expiresAt: 9999999999,
+        },
+        'PARTY#p1|PLAYER#u-1': {
+          PK: 'PARTY#p1',
+          SK: 'PLAYER#u-1',
+          partyId: 'p1',
+          groupId: 'g1',
+          userId: 'u-1',
+          connectionId: 'c-1',
+          connectionStatus: 'CONNECTED',
+          score: 50,
+          lastSeq: 9,
+          lastTapAtMs: BASE_MS - 1000,
+          badges: ['fast-unwrapper'],
+          expiresAt: 9999999999,
+        },
+        'PARTY#p1|PLAYER#u-2': {
+          PK: 'PARTY#p1',
+          SK: 'PLAYER#u-2',
+          partyId: 'p1',
+          groupId: 'g1',
+          userId: 'u-2',
+          connectionId: 'c-2',
+          connectionStatus: 'CONNECTED',
+          score: 20,
+          lastSeq: 4,
+          expiresAt: 9999999999,
+        },
+        'CONN#c-1|META': { PK: 'CONN#c-1', SK: 'META', connectionId: 'c-1', partyId: 'p1', groupId: 'g1', userId: 'u-1', expiresAt: 9999999999 },
+        'CONN#c-2|META': { PK: 'CONN#c-2', SK: 'META', connectionId: 'c-2', partyId: 'p1', groupId: 'g1', userId: 'u-2', expiresAt: 9999999999 },
+      },
+    });
+    const frames: unknown[] = [];
+    const createSender = () => ({
+      postToConnection: vi.fn(async (_cid: string, data: unknown) => {
+        frames.push(data);
+        return 'sent' as const;
+      }),
+    });
+
+    const startRes = await handleStart(wsMsgEvent('c-2', JSON.stringify({ action: 'start' })), {
+      ddb: stateDb.ddb,
+      tableName: 'S',
+      createSender,
+      startTimer: vi.fn().mockResolvedValue('arn:aws:states:ap-south-1:123:execution:r:2'),
+      now: () => new Date(BASE_MS),
+    });
+    expect(startRes).toEqual({ statusCode: 200 });
+    expect(stateDb.store.get('PARTY#p1|META')).toMatchObject({ status: 'RUNNING', round: 2 });
+    expect(stateDb.store.get('PARTY#p1|PLAYER#u-1')).toMatchObject({ score: 0 });
+    expect(stateDb.store.get('PARTY#p1|PLAYER#u-1')?.lastSeq).toBeUndefined();
+    expect(stateDb.store.get('PARTY#p1|PLAYER#u-1')?.lastTapAtMs).toBeUndefined();
+    expect(frames.at(-1)).toMatchObject({ type: 'countdown', round: 2 });
+
+    // Player u-1 can tap with fresh seq=1 in round 2!
+    const round2Tap = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 4, seq: 1 })), {
+      ddb: stateDb.ddb,
+      tableName: 'S',
+      createSender,
+      now: () => new Date(BASE_MS + 6000),
+    });
+    expect(round2Tap).toEqual({ statusCode: 200 });
+    expect(stateDb.store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(4);
   });
 });
 
@@ -328,12 +500,17 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
     const lbDb = createInMemoryDdb({ pkField: 'groupId', skField: 'userId' });
 
     const deliveredByConn = new Map<string, unknown[]>();
+    const closedSockets: string[] = [];
     const createSender = () => ({
       postToConnection: vi.fn(async (cid: string, payload: unknown) => {
         const list = deliveredByConn.get(cid) ?? [];
         list.push(payload);
         deliveredByConn.set(cid, list);
         return 'sent' as const;
+      }),
+      deleteConnection: vi.fn(async (cid: string) => {
+        closedSockets.push(cid);
+        return 'deleted' as const;
       }),
     });
 
@@ -455,6 +632,7 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
       now: () => new Date(roundStartMs + 1000),
       createSender,
     });
+    expect(closedSockets).toContain('conn-u2-a');
     const oldSocketTap = await handleTap(wsMsgEvent('conn-u2-a', JSON.stringify({ action: 'tap', n: 3, seq: 1 })), {
       ddb: stateDb.ddb,
       tableName: 'PartyState',

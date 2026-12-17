@@ -1,11 +1,13 @@
 import {
   ApiGatewayManagementApiClient,
+  DeleteConnectionCommand,
   GoneException,
   PostToConnectionCommand,
 } from '@aws-sdk/client-apigatewaymanagementapi';
 
 export interface ConnectionSender {
   postToConnection(connectionId: string, payload: unknown): Promise<'sent' | 'gone'>;
+  deleteConnection?(connectionId: string): Promise<'deleted' | 'gone'>;
 }
 
 /**
@@ -33,6 +35,17 @@ export function createConnectionSender(endpoint: string): ConnectionSender {
           }),
         );
         return 'sent';
+      } catch (err) {
+        if (err instanceof GoneException || (err as { name?: string }).name === 'GoneException') {
+          return 'gone';
+        }
+        throw err;
+      }
+    },
+    async deleteConnection(connectionId: string): Promise<'deleted' | 'gone'> {
+      try {
+        await client.send(new DeleteConnectionCommand({ ConnectionId: connectionId }));
+        return 'deleted';
       } catch (err) {
         if (err instanceof GoneException || (err as { name?: string }).name === 'GoneException') {
           return 'gone';

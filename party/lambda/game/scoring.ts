@@ -16,7 +16,7 @@ export interface BadgeConfig {
 
 export const DEFAULT_BADGE_CONFIG: BadgeConfig = {
   fastUnwrapperOnWin: true,
-  speedDemonThreshold: 150,
+  speedDemonThreshold: 600,
   participantMinScore: 1,
 };
 

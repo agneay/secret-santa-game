@@ -130,15 +130,29 @@ export async function handleConnect(
 
   console.log(JSON.stringify({ event: 'ws_connected', partyId, userId, connectionId, replacedPrevious }));
 
-  // Best-effort lobby broadcast to other already-connected players when Management API is wired.
+  // Best-effort Management API actions (close superseded socket, notify existing players of lobby).
   if (deps.createSender && event.requestContext.domainName && event.requestContext.stage) {
+    const sender = deps.createSender(
+      managementEndpointFromContext(event.requestContext.domainName, event.requestContext.stage),
+    );
+    if (replacedPrevious && expectedOldCid && sender.deleteConnection) {
+      try {
+        await sender.deleteConnection(expectedOldCid);
+      } catch (deleteErr) {
+        console.warn(
+          JSON.stringify({
+            event: 'ws_reconnect_close_old_error',
+            partyId,
+            error: (deleteErr as Error).name,
+          }),
+        );
+      }
+    }
+
     try {
       const players = await queryPartyPlayers(deps.ddb, deps.tableName, partyId);
       const otherPlayers = players.filter((p) => p.connectionId && p.connectionId !== connectionId);
       if (otherPlayers.length > 0) {
-        const sender = deps.createSender(
-          managementEndpointFromContext(event.requestContext.domainName, event.requestContext.stage),
-        );
         await broadcastToParty({
           players: otherPlayers,
           payload: formatLobbyMessage(

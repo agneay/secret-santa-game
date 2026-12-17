@@ -23,7 +23,6 @@ describe('readStageConfig', () => {
       region: 'ap-south-1',
       account: undefined,
       mock: false,
-      callerAccountId: undefined,
       callerRoleArns: [],
       leaderboardCallerRoleArns: [],
       stackPrefix: 'SecretSanta-sandbox-Party',
@@ -53,7 +52,6 @@ describe('readStageConfig', () => {
       region: 'us-east-1',
       account: '670163018229',
       mock: true,
-      callerAccountId: undefined,
       callerRoleArns: [roleA],
       leaderboardCallerRoleArns: [roleB],
       stackPrefix: 'SecretSanta-demo-Party',
@@ -78,9 +76,6 @@ describe('readStageConfig', () => {
     expect(() => readStageConfig(new App({ context: { region: 'invalid-region' } }))).toThrow(/Invalid AWS region/);
     expect(() => readStageConfig(new App({ context: { region: 'ap-south-1', account: '12345' } }))).toThrow(
       /Invalid AWS account ID/,
-    );
-    expect(() => readStageConfig(new App({ context: { region: 'ap-south-1', callerAccountId: 'bad' } }))).toThrow(
-      /Invalid callerAccountId/,
     );
     expect(() =>
       readStageConfig(new App({ context: { region: 'ap-south-1', callerRoleArns: 'not-an-arn' } })),

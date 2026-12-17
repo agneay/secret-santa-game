@@ -126,8 +126,8 @@ GET /leaderboard?groupId=g-123
   response: { "groupId": "g-123", "entries": [ { "userId": "u-1", "score": 120, "badges": ["fast-unwrapper"] } ] }
 ```
 
-Calling `POST /party` again for the same `groupId` while the party is open returns the same
-party and tokens, so the workflow can retry. The workflow passes each player's
+Calling `POST /party` again for the same `groupId` before anyone connects returns the same
+party with **new** tokens; the caller must use the tokens from the latest response. The workflow passes each player's
 `playerSessionId` to the `openParty` mutation. Each player then reads only their own ticket
 with `myPartyTicket` (see "Reveal night, end to end" above). The WebSocket messages are
 defined in [Party architecture](party-architecture.md#the-websocket-protocol).

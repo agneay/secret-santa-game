@@ -13,8 +13,8 @@
 
 | Component / Activity | Status |
 | --- | --- |
-| Milestone 1: CDK scaffold, DynamoDB tables, 128-bit token utilities, WebSocket API, `$connect` authorizer, `$connect`/`$disconnect`/`echo`, seed & client scripts | **Implemented & Tested Locally** (awaiting PR #11 approval/merge) |
-| Milestone 2: `POST /party`, `GET /leaderboard`, `start` & `tap` routes, lobby broadcasts, Step Functions Standard 60 s timer, finalizer, scoring & badges, SigV4 smoke test, Unity integration contract | **Implemented & Tested Locally (Mocked AWS)** |
+| Milestone 1: CDK scaffold, DynamoDB tables, 128-bit token utilities, WebSocket API, `$connect` authorizer, `$connect`/`$disconnect`/`echo`, seed & client scripts | **Merged (`main`, PR #11)** |
+| Milestone 2: `POST /party`, `GET /leaderboard`, `sync`/`start`/`tap` routes, lobby & replay support, Step Functions Standard 60 s timer, finalizer, scoring & badges, SigV4 smoke test, Unity contract | **Implemented & Tested Locally (Mocked AWS)** |
 | TypeScript build (`npm run build`), Vitest suite (`npm test`), CDK strict synth (`npx cdk synth --strict -c region=...`) | **Verified Locally** |
 | Live AWS deployment (`cdk bootstrap` / `cdk deploy`) | **Not Yet Deployed** |
 | Cross-account Account A `<ACCOUNT_A_ROLE_ARN>` binding & Unity `GET /leaderboard` auth path | **Blocked on External Team Decisions** |
@@ -28,7 +28,7 @@ flowchart LR
   U["Unity / Test Clients\n(wss://.../prod?party=...&token=...)"] --> WS["API Gateway WebSocket API\n(prod stage, safe logs)"]
   WS -->|"$connect REQUEST authorizer"| AU["Authorizer Lambda\n(SHA-256 constant-time)"]
   AU -->|Get/Query| ST
-  WS -->|"$connect / $disconnect / echo / start / tap"| RT["Route Lambdas"]
+  WS -->|"$connect / $disconnect / sync / echo / start / tap"| RT["Route Lambdas"]
   RT <--> ST
   RT -->|"StartExecution"| SFN["Step Functions Standard\n(Wait endsAt -> Finalize)"]
   SFN --> FN["Finalize Lambda"]
@@ -56,14 +56,14 @@ party/
 │   └── constructs/
 │       ├── party-state-table.ts
 │       ├── leaderboard-table.ts
-│       ├── websocket-api.ts               # $connect, $disconnect, echo, start, tap
+│       ├── websocket-api.ts               # $connect, $disconnect, sync, echo, start, tap
 │       ├── round-timer.ts                 # Step Functions Standard Wait + FinalizeRound
 │       └── party-api.ts                   # AWS_IAM Function URLs + parameterized cross-account policy
 ├── lambda/
 │   ├── api/{create-party,get-leaderboard}.ts
 │   ├── authorizer/connect.ts
 │   ├── game/{finalize,scoring}.ts
-│   ├── websocket/{connect,disconnect,echo,start,tap}.ts
+│   ├── websocket/{connect,disconnect,echo,start,sync,tap}.ts
 │   ├── shared/{connection-cleanup,dynamodb,responses,types,validation}.ts
 │   └── utils/{broadcast,token-hash,websocket-management}.ts
 ├── scripts/{seed-party,websocket-client,sigv4-test}.ts
@@ -86,7 +86,7 @@ party/
     }
   }
   ```
-- **Idempotency & Concurrency:** Uses DynamoDB `TransactWriteCommand` (`attribute_not_exists(PK) OR expiresAt <= :nowEpoch`) to prevent duplicate active parties. Retrying while `status = LOBBY` with matching `playerIds` and zero `CONNECTED` players reuses the same `gameSessionId` and rotates tokens cleanly; retries after players connect or start return `409`.
+- **Idempotency & Concurrency:** Uses DynamoDB `TransactWriteCommand` (`attribute_not_exists(PK) OR expiresAt <= :nowEpoch`) to prevent duplicate active parties. Retrying while `status = LOBBY` with matching `playerIds` and zero `CONNECTED` players reuses the same `gameSessionId` and issues **new** tokens (callers must use the tokens from the latest response); retries after players connect or start return `409`.
 
 ### `GET /leaderboard?groupId=g-123[&limit=50&nextToken=...]`
 - **Response (`200`):** `{ "groupId": "g-123", "entries": [ { "userId": "u-1", "score": 140, "badges": ["fast-unwrapper", "participant"] } ] }`
@@ -95,11 +95,11 @@ party/
 
 ## 5. Game State Machine, Scoring & Badges
 
-- **Lifecycle States:** `LOBBY` → `RUNNING` (sets `startsAt = now + 5s`, `endsAt = startsAt + 60s`, launches Step Functions Standard `Wait` on `endsAt`) → `FINALIZING` (conditional lock) → `COMPLETED` (writes Leaderboard, broadcasts `results`).
-- **Tap Scoring:** Positive integer `n` (`1..1000`), capped server-side at `min(n, 6)` per message via atomic DynamoDB `ADD score :taps`, strict monotonic `seq > lastSeq`, and minimum `150 ms` interval rate limit. Progress broadcasts throttle to `<= 1` per `250 ms`.
+- **Lifecycle States:** `LOBBY` → `RUNNING` (sets `startsAt = now + 5s`, `endsAt = startsAt + 60s`, launches Step Functions Standard `Wait` on `endsAt`) → `FINALIZING` (conditional lock) → `COMPLETED` (writes Leaderboard, broadcasts `results`). Sending `start` from `COMPLETED` resets round scores/seq/timestamps atomically, increments `round`, and launches another round.
+- **Tap Scoring:** Positive integer `n` (`1..1000`), capped server-side via `min(n, 6, ceil(elapsedSec * 24))` (min `1`) so mobile/Wi-Fi jitter is accepted cleanly under a 24 taps/sec ceiling, with atomic DynamoDB `ADD score :taps` and strict monotonic `seq > lastSeq`. Progress broadcasts throttle to `<= 1` per `250 ms`.
 - **Proposed Badge Rules *(Pending Team Approval)*:**
   - `fast-unwrapper`: top scorer(s) with `score > 0`
-  - `speed-demon`: `score >= 150`
+  - `speed-demon`: `score >= 600`
   - `participant`: `score >= 1`
   - Configurable via `BadgeConfig` in [lambda/game/scoring.ts](lambda/game/scoring.ts).
 
@@ -120,10 +120,9 @@ party/
 
 - **128-bit join tokens:** `crypto.randomBytes(16)` (`base64url`); only SHA-256 hex digests stored in DynamoDB and checked via `crypto.timingSafeEqual`.
 - **Zero token logging:** Authorizer, route Lambdas, API Gateway stage logs, and Step Functions logs (`includeExecutionData: false`) omit raw tokens, query strings, and payloads.
-- **Cross-account parameters (no hardcoded ARNs):**
+- **Cross-account parameters (no hardcoded ARNs, strict role-ARN-only):**
   - `-c callerRoleArns=<AccountA_RevealRoleArn>` (for `POST /party`, and default for `GET /leaderboard`)
   - `-c leaderboardCallerRoleArns=<OptionalRoleArn>` (override for `GET /leaderboard`)
-  - `-c callerAccountId=<12DigitAccountA>` (sandbox fallback only while role ARN is pending)
 - **Expected ARN format:** `arn:aws:iam::<12-digit-account>:role/<role-name>`
 
 ## 8. Commands (Local Build, Tests, Synthesis, Dev Tools)
@@ -156,6 +155,5 @@ npx tsx scripts/sigv4-test.ts <CreatePartyUrl> <LeaderboardUrl>
 
 1. **Confirm Account C fixed Region** in `docs/integration-contracts.md`.
 2. **Create non-root IAM user/role** and configure AWS Budgets (\$10 / \$25 / \$50) before `cdk bootstrap` / `cdk deploy`.
-3. **Merge PR #11** (`feature/prasanna-party-milestone-1`) and **PR #10** (`backend/party-ticket-endpoint`).
-4. **Obtain `<ACCOUNT_A_ROLE_ARN>`** from Deeraj (`backend/reveal/`) and resolve Unity's `GET /leaderboard` auth design with Agneay and Chetan.
-5. **Unity integration:** See [docs/unity-integration.md](docs/unity-integration.md) for Chetan's full client contract.
+3. **Obtain `<ACCOUNT_A_ROLE_ARN>`** from Deeraj (`backend/reveal/`) and resolve Unity's `GET /leaderboard` auth design with Agneay and Chetan. *(Note: PR #11 and PR #10 are now merged into `main`.)*
+4. **Unity integration:** See [docs/unity-integration.md](docs/unity-integration.md) for Chetan's full client contract.

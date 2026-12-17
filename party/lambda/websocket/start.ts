@@ -1,5 +1,5 @@
 import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
-import { DeleteCommand, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from 'aws-lambda';
 import { cleanupStaleConnection } from '../shared/connection-cleanup';
@@ -123,7 +123,7 @@ export async function handleStart(
     return wsResponse(410, { error: 'Party expired' });
   }
 
-  if (meta.status !== 'LOBBY') {
+  if (meta.status !== 'LOBBY' && meta.status !== 'COMPLETED') {
     await sendErrorFrame(
       sender,
       deps,
@@ -132,7 +132,7 @@ export async function handleStart(
       `Cannot start round while party is ${meta.status}`,
       nowIso,
     );
-    return wsResponse(409, { error: 'Round already started or completed' });
+    return wsResponse(409, { error: 'Round already started or finalizing' });
   }
 
   const connectedPlayers = players.filter(
@@ -150,41 +150,67 @@ export async function handleStart(
     return wsResponse(409, { error: 'Not enough connected players' });
   }
 
+  const isReplay = meta.status === 'COMPLETED';
   const round = (meta.round ?? 0) + 1;
   const startsAtMs = nowMs + COUNTDOWN_SECONDS * 1000;
   const endsAtMs = startsAtMs + ROUND_DURATION_SECONDS * 1000;
   const startsAt = new Date(startsAtMs).toISOString();
   const endsAt = new Date(endsAtMs).toISOString();
 
+  const metaUpdate = {
+    TableName: deps.tableName,
+    Key: partyKeys.partyMeta(conn.partyId),
+    UpdateExpression:
+      'SET #status = :running, #round = :round, startsAt = :startsAt, endsAt = :endsAt, ' +
+      'startsAtEpochMs = :startsAtMs, endsAtEpochMs = :endsAtMs, lastBroadcastAtMs = :zero, updatedAt = :nowIso ' +
+      'REMOVE winnerId, finalizedAt, timerExecutionArn',
+    ConditionExpression: 'attribute_exists(PK) AND (#status = :lobby OR #status = :completed) AND expiresAt > :nowEpoch',
+    ExpressionAttributeNames: {
+      '#status': 'status',
+      '#round': 'round',
+    },
+    ExpressionAttributeValues: {
+      ':running': 'RUNNING',
+      ':lobby': 'LOBBY',
+      ':completed': 'COMPLETED',
+      ':round': round,
+      ':startsAt': startsAt,
+      ':endsAt': endsAt,
+      ':startsAtMs': startsAtMs,
+      ':endsAtMs': endsAtMs,
+      ':zero': 0,
+      ':nowIso': nowIso,
+      ':nowEpoch': nowSec,
+    },
+  };
+
   try {
-    await deps.ddb.send(
-      new UpdateCommand({
-        TableName: deps.tableName,
-        Key: partyKeys.partyMeta(conn.partyId),
-        UpdateExpression:
-          'SET #status = :running, #round = :round, startsAt = :startsAt, endsAt = :endsAt, ' +
-          'startsAtEpochMs = :startsAtMs, endsAtEpochMs = :endsAtMs, lastBroadcastAtMs = :zero, updatedAt = :nowIso',
-        ConditionExpression: 'attribute_exists(PK) AND #status = :lobby AND expiresAt > :nowEpoch',
-        ExpressionAttributeNames: {
-          '#status': 'status',
-          '#round': 'round',
-        },
-        ExpressionAttributeValues: {
-          ':running': 'RUNNING',
-          ':lobby': 'LOBBY',
-          ':round': round,
-          ':startsAt': startsAt,
-          ':endsAt': endsAt,
-          ':startsAtMs': startsAtMs,
-          ':endsAtMs': endsAtMs,
-          ':zero': 0,
-          ':nowIso': nowIso,
-          ':nowEpoch': nowSec,
-        },
-      }),
-    );
+    if (isReplay) {
+      await deps.ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            { Update: metaUpdate },
+            ...players.map((p) => ({
+              Update: {
+                TableName: deps.tableName,
+                Key: partyKeys.player(conn.partyId, p.userId),
+                UpdateExpression: 'SET score = :zero, updatedAt = :nowIso REMOVE lastSeq, lastTapAtMs, badges',
+                ConditionExpression: 'attribute_exists(PK)',
+                ExpressionAttributeValues: {
+                  ':zero': 0,
+                  ':nowIso': nowIso,
+                },
+              },
+            })),
+          ],
+        }),
+      );
+    } else {
+      await deps.ddb.send(new UpdateCommand(metaUpdate));
+    }
   } catch (err) {
-    if ((err as { name?: string }).name === 'ConditionalCheckFailedException') {
+    const errName = (err as { name?: string }).name;
+    if (errName === 'ConditionalCheckFailedException' || errName === 'TransactionCanceledException') {
       await sendErrorFrame(sender, deps, conn, 'ROUND_ALREADY_STARTED', 'Round has already been started', nowIso);
       return wsResponse(409, { error: 'Round already started' });
     }

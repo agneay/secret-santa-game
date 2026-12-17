@@ -5,7 +5,7 @@ import { cleanupStaleConnection } from '../shared/connection-cleanup';
 import { getDdbClient, partyKeys, queryPartyPlayers, requireTableName } from '../shared/dynamodb';
 import { formatErrorMessage, formatProgressMessage, wsResponse } from '../shared/responses';
 import type { ConnectionItem, PartyMetaItem, PlayerItem } from '../shared/types';
-import { capTapCount, isExpiredEpoch, parseTapPayload, ValidationError } from '../shared/validation';
+import { capTapByElapsed, isExpiredEpoch, parseTapPayload, ValidationError } from '../shared/validation';
 import { broadcastToParty } from '../utils/broadcast';
 import {
   type ConnectionSender,
@@ -14,14 +14,14 @@ import {
 } from '../utils/websocket-management';
 
 export const PROGRESS_THROTTLE_MS = 250;
-export const DEFAULT_MIN_TAP_INTERVAL_MS = 150;
+export const MAX_TAPS_PER_SECOND = 24;
 
 export interface TapDeps {
   ddb: DynamoDBDocumentClient;
   tableName: string;
   createSender: (endpoint: string) => ConnectionSender;
   now?: () => Date;
-  minTapIntervalMs?: number;
+  maxTapsPerSecond?: number;
   progressThrottleMs?: number;
 }
 
@@ -123,51 +123,61 @@ export async function handleTap(
     return wsResponse(400, { error: 'Round already ended' });
   }
 
-  const effectiveTaps = capTapCount(payload.n);
-  const minInterval = deps.minTapIntervalMs ?? DEFAULT_MIN_TAP_INTERVAL_MS;
-  const minPrevTapMs = nowMs - minInterval;
+  const maxRate = deps.maxTapsPerSecond ?? MAX_TAPS_PER_SECOND;
+  let currentPlayer = player;
+  let effectiveTaps = 0;
+  let recorded = false;
 
-  try {
-    await deps.ddb.send(
-      new UpdateCommand({
-        TableName: deps.tableName,
-        Key: partyKeys.player(conn.partyId, conn.userId),
-        UpdateExpression: 'SET lastSeq = :seq, lastTapAtMs = :nowMs, updatedAt = :nowIso ADD score :taps',
-        ConditionExpression:
-          'attribute_exists(PK) AND connectionId = :cid ' +
-          'AND (attribute_not_exists(lastSeq) OR lastSeq < :seq) ' +
-          'AND (attribute_not_exists(lastTapAtMs) OR lastTapAtMs <= :minPrevTapMs)',
-        ExpressionAttributeValues: {
-          ':seq': payload.seq,
-          ':nowMs': nowMs,
-          ':nowIso': nowIso,
-          ':taps': effectiveTaps,
-          ':cid': connectionId,
-          ':minPrevTapMs': minPrevTapMs,
-        },
-      }),
-    );
-  } catch (err) {
-    if ((err as { name?: string }).name !== 'ConditionalCheckFailedException') {
-      throw err;
+  // Retry once on concurrent lastTapAtMs race so consecutive bursts are elapsed-capped rather than dropped.
+  for (let attempt = 0; attempt < 2 && !recorded; attempt++) {
+    effectiveTaps = capTapByElapsed(payload.n, currentPlayer.lastTapAtMs, nowMs, maxRate);
+    const hasLastTap = typeof currentPlayer.lastTapAtMs === 'number';
+    const tapCond = hasLastTap ? 'lastTapAtMs = :expectedTapAtMs' : 'attribute_not_exists(lastTapAtMs)';
+    try {
+      await deps.ddb.send(
+        new UpdateCommand({
+          TableName: deps.tableName,
+          Key: partyKeys.player(conn.partyId, conn.userId),
+          UpdateExpression: 'SET lastSeq = :seq, lastTapAtMs = :nowMs, updatedAt = :nowIso ADD score :taps',
+          ConditionExpression:
+            `attribute_exists(PK) AND connectionId = :cid AND (attribute_not_exists(lastSeq) OR lastSeq < :seq) AND ${tapCond}`,
+          ExpressionAttributeValues: {
+            ':seq': payload.seq,
+            ':nowMs': nowMs,
+            ':nowIso': nowIso,
+            ':taps': effectiveTaps,
+            ':cid': connectionId,
+            ...(hasLastTap ? { ':expectedTapAtMs': currentPlayer.lastTapAtMs } : {}),
+          },
+        }),
+      );
+      recorded = true;
+    } catch (err) {
+      if ((err as { name?: string }).name !== 'ConditionalCheckFailedException') {
+        throw err;
+      }
+      const latestRes = await deps.ddb.send(
+        new GetCommand({
+          TableName: deps.tableName,
+          Key: partyKeys.player(conn.partyId, conn.userId),
+          ConsistentRead: true,
+        }),
+      );
+      const latest = latestRes.Item as PlayerItem | undefined;
+      if (!latest || latest.connectionId !== connectionId) {
+        return wsResponse(403, { error: 'Connection is no longer active' });
+      }
+      if ((latest.lastSeq ?? 0) >= payload.seq) {
+        await sendTapError(sender, deps, conn, 'DUPLICATE_SEQ', 'Tap sequence already processed', nowIso);
+        return wsResponse(409, { error: 'Duplicate or out-of-order sequence number' });
+      }
+      currentPlayer = latest;
     }
-    const latestRes = await deps.ddb.send(
-      new GetCommand({
-        TableName: deps.tableName,
-        Key: partyKeys.player(conn.partyId, conn.userId),
-        ConsistentRead: true,
-      }),
-    );
-    const latest = latestRes.Item as PlayerItem | undefined;
-    if (!latest || latest.connectionId !== connectionId) {
-      return wsResponse(403, { error: 'Connection is no longer active' });
-    }
-    if ((latest.lastSeq ?? 0) >= payload.seq) {
-      await sendTapError(sender, deps, conn, 'DUPLICATE_SEQ', 'Tap sequence already processed', nowIso);
-      return wsResponse(409, { error: 'Duplicate or out-of-order sequence number' });
-    }
-    await sendTapError(sender, deps, conn, 'RATE_LIMITED', 'Taps sent too frequently', nowIso);
-    return wsResponse(429, { error: 'Rate limit exceeded' });
+  }
+
+  if (!recorded) {
+    await sendTapError(sender, deps, conn, 'TAP_CONFLICT', 'Concurrent tap update; retry with next sequence', nowIso);
+    return wsResponse(409, { error: 'Concurrent tap conflict' });
   }
 
   // Throttle progress broadcasts to at most once every 250 ms across the party.

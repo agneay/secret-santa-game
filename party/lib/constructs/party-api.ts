@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { Duration } from 'aws-cdk-lib';
 import { ITable } from 'aws-cdk-lib/aws-dynamodb';
-import { AccountPrincipal, ArnPrincipal, IPrincipal } from 'aws-cdk-lib/aws-iam';
+import { ArnPrincipal, IPrincipal } from 'aws-cdk-lib/aws-iam';
 import { Architecture, FunctionUrl, FunctionUrlAuthType, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LogGroup } from 'aws-cdk-lib/aws-logs';
@@ -17,14 +17,8 @@ export interface PartyHttpApiProps {
 
 const LAMBDA_ROOT = path.join(__dirname, '..', '..', 'lambda');
 
-function resolvePrincipals(roleArns: string[], accountId?: string): IPrincipal[] {
-  if (roleArns.length > 0) {
-    return roleArns.map((arn) => new ArnPrincipal(arn));
-  }
-  if (accountId) {
-    return [new AccountPrincipal(accountId)];
-  }
-  return [];
+function resolvePrincipals(roleArns: string[]): IPrincipal[] {
+  return roleArns.map((arn) => new ArnPrincipal(arn));
 }
 
 function grantCrossAccountUrlInvoke(fn: NodejsFunction, principals: IPrincipal[], prefix: string): void {
@@ -102,17 +96,17 @@ export class PartyHttpApi extends Construct {
     this.createPartyUrl = this.createPartyFn.addFunctionUrl({ authType: FunctionUrlAuthType.AWS_IAM });
     this.leaderboardUrl = this.leaderboardFn.addFunctionUrl({ authType: FunctionUrlAuthType.AWS_IAM });
 
-    const partyPrincipals = resolvePrincipals(config.callerRoleArns, config.callerAccountId);
-    const lbPrincipals = resolvePrincipals(config.leaderboardCallerRoleArns, config.callerAccountId);
+    const partyPrincipals = resolvePrincipals(config.callerRoleArns);
+    const lbPrincipals = resolvePrincipals(config.leaderboardCallerRoleArns);
 
     grantCrossAccountUrlInvoke(this.createPartyFn, partyPrincipals, 'PartyCaller');
     grantCrossAccountUrlInvoke(this.leaderboardFn, lbPrincipals, 'LeaderboardCaller');
 
     this.allowedPartyCallers = config.callerRoleArns.length
       ? config.callerRoleArns.join(',')
-      : config.callerAccountId ?? 'none (same-account IAM only)';
+      : 'none (same-account IAM only)';
     this.allowedLeaderboardCallers = config.leaderboardCallerRoleArns.length
       ? config.leaderboardCallerRoleArns.join(',')
-      : config.callerAccountId ?? 'none (same-account IAM only)';
+      : 'none (same-account IAM only)';
   }
 }

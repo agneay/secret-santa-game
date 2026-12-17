@@ -42,7 +42,7 @@ beforeAll(() => {
 }, 60_000);
 
 describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
-  it('creates WebSocket API, all 5 routes ($connect, $disconnect, echo, start, tap), REQUEST authorizer, and prod stage', () => {
+  it('creates WebSocket API, all 6 routes ($connect, $disconnect, echo, sync, start, tap), REQUEST authorizer, and throttled prod stage', () => {
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       Name: 'SecretSanta-sandbox-Party-WebSocket',
       ProtocolType: 'WEBSOCKET',
@@ -61,12 +61,17 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
     });
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: '$disconnect' });
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'echo' });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'sync' });
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'start' });
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'tap' });
 
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
       StageName: 'prod',
       AutoDeploy: true,
+      DefaultRouteSettings: {
+        ThrottlingRateLimit: 100,
+        ThrottlingBurstLimit: 200,
+      },
       Tags: {
         owner: 'prasanna',
         project: 'secret-santa',
@@ -122,7 +127,7 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
   });
 
   it('enforces least-privilege IAM, Node.js 22 ARM64, tags, and zero GameLift/EC2 resources', () => {
-    sandboxRealtime.resourceCountIs('AWS::Lambda::Function', 9);
+    sandboxRealtime.resourceCountIs('AWS::Lambda::Function', 10);
     const lambdas = sandboxRealtime.findResources('AWS::Lambda::Function');
     for (const fn of Object.values(lambdas)) {
       expect(fn.Properties.Runtime).toBe('nodejs22.x');
@@ -153,6 +158,13 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
       'dynamodb:UpdateItem',
       'execute-api:ManageConnections',
     ]);
+    expect(actionsFor('SyncFn')).toEqual([
+      'dynamodb:DeleteItem',
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+      'execute-api:ManageConnections',
+    ]);
     expect(actionsFor('CreatePartyFn')).toEqual([
       'dynamodb:ConditionCheckItem',
       'dynamodb:GetItem',
@@ -171,16 +183,16 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
   });
 
   it('applies 7-day destroyable logs in sandbox and 30-day retained logs + tags in demo', () => {
-    // 9 Lambdas + 1 WebSocket access log group + 1 Step Functions log group = 11 LogGroups.
+    // 10 Lambdas + 1 WebSocket access log group + 1 Step Functions log group = 12 LogGroups.
     const sandboxLogs = Object.values(sandboxRealtime.findResources('AWS::Logs::LogGroup'));
-    expect(sandboxLogs).toHaveLength(11);
+    expect(sandboxLogs).toHaveLength(12);
     for (const lg of sandboxLogs) {
       expect(lg.DeletionPolicy).toBe('Delete');
       expect(lg.Properties.RetentionInDays).toBe(7);
     }
 
     const demoLogs = Object.values(demoRealtime.findResources('AWS::Logs::LogGroup'));
-    expect(demoLogs).toHaveLength(11);
+    expect(demoLogs).toHaveLength(12);
     for (const lg of demoLogs) {
       expect(lg.DeletionPolicy).toBe('Retain');
       expect(lg.Properties.RetentionInDays).toBe(30);

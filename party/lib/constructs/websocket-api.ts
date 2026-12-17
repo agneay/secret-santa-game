@@ -29,6 +29,7 @@ export class PartyWebSocketApi extends Construct {
   readonly connectFn: NodejsFunction;
   readonly disconnectFn: NodejsFunction;
   readonly echoFn: NodejsFunction;
+  readonly syncFn: NodejsFunction;
   readonly startFn: NodejsFunction;
   readonly tapFn: NodejsFunction;
 
@@ -57,6 +58,7 @@ export class PartyWebSocketApi extends Construct {
     this.connectFn = makeLambda('ConnectFn', path.join('websocket', 'connect.ts'));
     this.disconnectFn = makeLambda('DisconnectFn', path.join('websocket', 'disconnect.ts'));
     this.echoFn = makeLambda('EchoFn', path.join('websocket', 'echo.ts'));
+    this.syncFn = makeLambda('SyncFn', path.join('websocket', 'sync.ts'));
     this.startFn = makeLambda('StartFn', path.join('websocket', 'start.ts'));
     this.tapFn = makeLambda('TapFn', path.join('websocket', 'tap.ts'));
 
@@ -79,6 +81,13 @@ export class PartyWebSocketApi extends Construct {
       'dynamodb:UpdateItem',
     );
     partyStateTable.grant(this.echoFn, 'dynamodb:GetItem', 'dynamodb:DeleteItem', 'dynamodb:UpdateItem');
+    partyStateTable.grant(
+      this.syncFn,
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:DeleteItem',
+      'dynamodb:UpdateItem',
+    );
     partyStateTable.grant(
       this.startFn,
       'dynamodb:GetItem',
@@ -114,6 +123,9 @@ export class PartyWebSocketApi extends Construct {
     this.api.addRoute('echo', {
       integration: new WebSocketLambdaIntegration('EchoIntegration', this.echoFn),
     });
+    this.api.addRoute('sync', {
+      integration: new WebSocketLambdaIntegration('SyncIntegration', this.syncFn),
+    });
     this.api.addRoute('start', {
       integration: new WebSocketLambdaIntegration('StartIntegration', this.startFn),
     });
@@ -131,6 +143,10 @@ export class PartyWebSocketApi extends Construct {
       webSocketApi: this.api,
       stageName: 'prod',
       autoDeploy: true,
+      throttle: {
+        rateLimit: 100,
+        burstLimit: 200,
+      },
       accessLogSettings: {
         destination: new LogGroupLogDestination(accessLogGroup),
         format: AccessLogFormat.custom(
@@ -150,6 +166,7 @@ export class PartyWebSocketApi extends Construct {
     this.stage.grantManagementApiAccess(this.connectFn);
     this.stage.grantManagementApiAccess(this.disconnectFn);
     this.stage.grantManagementApiAccess(this.echoFn);
+    this.stage.grantManagementApiAccess(this.syncFn);
     this.stage.grantManagementApiAccess(this.startFn);
     this.stage.grantManagementApiAccess(this.tapFn);
   }
