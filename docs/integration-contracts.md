@@ -163,13 +163,34 @@ Agreed `eventType` values (add more by pull request): `app_open`, `sign_in`, `gr
 
 - Each function URL in accounts C and D uses `AuthType: AWS_IAM`.
 - A resource-based policy on each function lets account A's workflow role and
-  `giftIdeas` resolver role call `lambda:InvokeFunctionUrl`.
-- Callers in account A sign their requests with SigV4.
+  `giftIdeas` resolver role call `lambda:InvokeFunctionUrl` (with
+  `lambda:FunctionUrlAuthType = AWS_IAM`) and `lambda:InvokeFunction`. Newer function URLs
+  check both.
+- Callers in account A sign their requests with SigV4, for the callee's Region (see "Regions").
 - No API keys or shared secrets.
 
-## Region
+## Regions
 
-All four accounts use **one AWS Region**. Pick one where GameLift and the chosen Bedrock
-model are both offered. Check in the console on day 1, then write the choice here:
+We can't share one Region. Each of our projects in the new AWS experience is fixed to the
+Region of its owner's contact address, and resources can't be created anywhere else. Each
+owner checks theirs in AWS Settings > View all projects > Overview > Additional info > Region
+and writes it here:
 
-- Region: `__________` (decided on ____)
+| Project | Owner | Region | Confirmed |
+| --- | --- | --- | --- |
+| A (backend) | Agneay | `us-east-1` | 2026-12-17 |
+| B (Unity client and hosting) | Chetan | `__________` | |
+| C (party) | Prasanna | `__________` | |
+| D (AI and reveal) | Deeraj | `ap-southeast-2` | 2026-12-17 |
+
+What this means for the contracts:
+
+- **Calls between projects are HTTPS, so they work across Regions.** Clients and resolvers
+  call the URLs in sections 2 and 3 wherever they run. Nothing is replicated across Regions.
+- **Sign for the callee's Region.** A SigV4 request to a function URL must be signed for the
+  Region in its hostname (`<id>.lambda-url.<region>.on.aws`), not the caller's Region.
+- **Each service lives in its owner's Region.** Check that a service and model you need are
+  offered in your Region on day 1 (GameLift for C, the Bedrock model for D). If one isn't,
+  raise it in the team chat; don't create anything in another Region.
+- **Latency:** A (us-east-1) to D (ap-southeast-2) adds roughly 200 ms per call. That's fine
+  for gift ideas and voice lines. Keep chatty, real-time traffic inside one project.
