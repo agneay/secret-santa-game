@@ -111,17 +111,21 @@ Mandatory tags applied to all resources: `project=secret-santa`, `owner=prasanna
 ### Development Seed Utility (`scripts/seed-party.ts`)
 - **Dry-run by default** (never touches AWS without `--write-aws`):
   ```powershell
-  npm run seed -- --group g-dev --user u-1
+  npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2"
   ```
-- **Future sandbox write (explicit flag required):**
+- **Future sandbox write (explicit flag required; conditional writes prevent silent overwrites):**
   ```powershell
-  npm run seed -- --group g-dev --user u-1 --write-aws --table SecretSanta-sandbox-Party-State --region <REGION> --profile <NON_ROOT_PROFILE>
+  npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2" --write-aws --table SecretSanta-sandbox-Party-State --region <REGION> --profile <NON_ROOT_PROFILE>
   ```
-- Prints `partyId` and a one-time development `rawJoinToken`. **Raw tokens are never stored in DynamoDB**—only their SHA-256 hex digest (`tokenHash`) is written.
+- **Add additional players to an existing party without overwriting `GROUP#` or `META`:**
+  ```powershell
+  npx tsx scripts/seed-party.ts --group g-dev --party <partyId> --users u-3 --add-players --write-aws --table SecretSanta-sandbox-Party-State --region <REGION> --profile <NON_ROOT_PROFILE>
+  ```
+- Prints `partyId` and one-time development `rawJoinToken`s. **Raw tokens are never stored in DynamoDB**—only their SHA-256 hex digests (`tokenHash`) are written.
 
 ### Node.js WebSocket Test Client (`scripts/websocket-client.ts`)
 ```powershell
-npm run ws-client -- --endpoint wss://<api-id>.execute-api.<region>.amazonaws.com/prod --party <partyId> --token <rawJoinToken> --message "hello"
+npx tsx scripts/websocket-client.ts --endpoint wss://<api-id>.execute-api.<region>.amazonaws.com/prod --party <partyId> --token <rawJoinToken> --message "hello"
 ```
 Add `--stay-open` to keep the session open in interactive mode (open multiple terminals with different user tokens to simulate multiple clients; press `Ctrl+C` to disconnect cleanly).
 

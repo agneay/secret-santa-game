@@ -1,6 +1,7 @@
-import { DeleteCommand, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from 'aws-lambda';
+import { cleanupStaleConnection } from '../shared/connection-cleanup';
 import { getDdbClient, partyKeys, requireTableName } from '../shared/dynamodb';
 import { wsResponse } from '../shared/responses';
 import type { ConnectionItem } from '../shared/types';
@@ -33,34 +34,13 @@ export async function handleDisconnect(
     return wsResponse(200);
   }
 
-  await deps.ddb.send(
-    new DeleteCommand({
-      TableName: deps.tableName,
-      Key: partyKeys.connection(connectionId),
-    }),
-  );
-
   const nowIso = (deps.now ?? (() => new Date()))().toISOString();
-  try {
-    await deps.ddb.send(
-      new UpdateCommand({
-        TableName: deps.tableName,
-        Key: partyKeys.player(conn.partyId, conn.userId),
-        UpdateExpression: 'SET connectionStatus = :status, updatedAt = :now REMOVE connectionId',
-        ConditionExpression: 'attribute_exists(PK) AND connectionId = :cid',
-        ExpressionAttributeValues: {
-          ':status': 'DISCONNECTED',
-          ':now': nowIso,
-          ':cid': connectionId,
-        },
-      }),
-    );
-  } catch (err) {
-    if ((err as { name?: string }).name !== 'ConditionalCheckFailedException') {
-      throw err;
-    }
-    // Player record expired or already reconnected with a newer connectionId; leave it intact.
-  }
+  await cleanupStaleConnection(
+    deps.ddb,
+    deps.tableName,
+    { connectionId, partyId: conn.partyId, userId: conn.userId },
+    nowIso,
+  );
 
   console.log(
     JSON.stringify({

@@ -20,3 +20,11 @@ export function formatEchoMessage(userId: string, partyId: string, message: unkn
     serverTime: new Date().toISOString(),
   };
 }
+
+export function formatErrorMessage(code: string, message: string): WsServerMessage {
+  return {
+    type: 'error',
+    code,
+    message,
+  };
+}

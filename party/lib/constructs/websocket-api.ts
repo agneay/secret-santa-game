@@ -56,11 +56,18 @@ export class PartyWebSocketApi extends Construct {
     this.disconnectFn = makeLambda('DisconnectFn', path.join('websocket', 'disconnect.ts'));
     this.echoFn = makeLambda('EchoFn', path.join('websocket', 'echo.ts'));
 
-    // Least-privilege DynamoDB permissions per handler.
-    partyStateTable.grantReadData(this.authorizerFn);
-    partyStateTable.grantReadWriteData(this.connectFn);
-    partyStateTable.grantReadWriteData(this.disconnectFn);
-    partyStateTable.grantReadWriteData(this.echoFn);
+    // Least-privilege DynamoDB permissions per handler (no Scan, BatchWrite, or Stream actions).
+    partyStateTable.grant(this.authorizerFn, 'dynamodb:GetItem', 'dynamodb:Query');
+    partyStateTable.grant(
+      this.connectFn,
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:ConditionCheckItem',
+    );
+    partyStateTable.grant(this.disconnectFn, 'dynamodb:GetItem', 'dynamodb:DeleteItem', 'dynamodb:UpdateItem');
+    partyStateTable.grant(this.echoFn, 'dynamodb:GetItem', 'dynamodb:DeleteItem', 'dynamodb:UpdateItem');
 
     const authorizer = new WebSocketLambdaAuthorizer('ConnectAuthorizer', this.authorizerFn, {
       identitySource: ['route.request.querystring.party', 'route.request.querystring.token'],

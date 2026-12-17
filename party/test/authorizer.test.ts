@@ -1,7 +1,7 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayRequestAuthorizerEvent } from 'aws-lambda';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { authorizeConnect } from '../lambda/authorizer/connect';
+import { authorizeConnect, handler as authorizerHandler } from '../lambda/authorizer/connect';
 import { generateJoinToken, hashJoinToken } from '../lambda/utils/token-hash';
 
 const NOW_SEC = 1_700_000_000;
@@ -166,5 +166,45 @@ describe('WebSocket $connect authorizer', () => {
       nowSeconds: () => NOW_SEC,
     });
     expect(res.policyDocument.Statement[0]).toMatchObject({ Effect: 'Deny' });
+  });
+
+  it('paginates QueryCommand across LastEvaluatedKey pages', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const otherToken = generateJoinToken();
+    const ddb = {
+      send: vi.fn(async (cmd: { input?: Record<string, unknown> }) => {
+        if (cmd.input && 'Key' in cmd.input) {
+          return { Item: validMeta };
+        }
+        if (!cmd.input?.ExclusiveStartKey) {
+          return {
+            Items: [{ ...validPlayer, SK: 'PLAYER#u-other', userId: 'u-other', tokenHash: hashJoinToken(otherToken) }],
+            LastEvaluatedKey: { PK: 'PARTY#pty-1', SK: 'PLAYER#u-other' },
+          };
+        }
+        return { Items: [validPlayer] };
+      }),
+    } as unknown as DynamoDBDocumentClient;
+
+    const res = await authorizeConnect(makeEvent({ party: 'pty-1', token: validToken }), {
+      ddb,
+      tableName: 'PartyState',
+      nowSeconds: () => NOW_SEC,
+    });
+    expect(res.principalId).toBe('u-1');
+    expect(res.policyDocument.Statement[0]).toMatchObject({ Effect: 'Allow' });
+  });
+
+  it('exported handler returns Deny safely when PARTY_STATE_TABLE is missing', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const prev = process.env.PARTY_STATE_TABLE;
+    delete process.env.PARTY_STATE_TABLE;
+    try {
+      const res = await authorizerHandler(makeEvent({ party: 'pty-1', token: validToken }));
+      expect(res.policyDocument.Statement[0]).toMatchObject({ Effect: 'Deny' });
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      if (prev !== undefined) process.env.PARTY_STATE_TABLE = prev;
+    }
   });
 });

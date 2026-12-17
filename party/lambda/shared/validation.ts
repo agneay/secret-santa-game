@@ -2,9 +2,12 @@ export const ID_RE = /^[A-Za-z0-9:_-]{1,64}$/;
 export const MAX_WS_PAYLOAD_BYTES = 1024; // 1 KB message check per docs/party-architecture.md
 
 export class ValidationError extends Error {
-  constructor(message: string) {
+  readonly code: string;
+
+  constructor(message: string, code = 'VALIDATION_ERROR') {
     super(message);
     this.name = 'ValidationError';
+    this.code = code;
   }
 }
 
@@ -26,23 +29,23 @@ export interface EchoRequestPayload {
 
 export function parseEchoPayload(rawBody: string | null | undefined): EchoRequestPayload {
   if (typeof rawBody !== 'string' || !rawBody.trim()) {
-    throw new ValidationError('Message body must be non-empty JSON');
+    throw new ValidationError('Message body must be non-empty JSON', 'EMPTY_BODY');
   }
   if (Buffer.byteLength(rawBody, 'utf8') > MAX_WS_PAYLOAD_BYTES) {
-    throw new ValidationError(`Message exceeds ${MAX_WS_PAYLOAD_BYTES} bytes`);
+    throw new ValidationError(`Message exceeds ${MAX_WS_PAYLOAD_BYTES} bytes`, 'MESSAGE_TOO_LARGE');
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody);
   } catch {
-    throw new ValidationError('Message body must be valid JSON');
+    throw new ValidationError('Message body must be valid JSON', 'INVALID_JSON');
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new ValidationError('Message body must be a JSON object');
+    throw new ValidationError('Message body must be a JSON object', 'INVALID_MESSAGE');
   }
   const obj = parsed as Record<string, unknown>;
   if (obj.action !== 'echo') {
-    throw new ValidationError('Unsupported action; expected "echo"');
+    throw new ValidationError('Unsupported action; expected "echo"', 'UNSUPPORTED_ACTION');
   }
   return { action: 'echo', message: obj.message };
 }

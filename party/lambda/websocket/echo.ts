@@ -1,9 +1,10 @@
 import { DeleteCommand, GetCommand } from '@aws-sdk/lib-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from 'aws-lambda';
+import { cleanupStaleConnection } from '../shared/connection-cleanup';
 import { getDdbClient, partyKeys, requireTableName } from '../shared/dynamodb';
-import { formatEchoMessage, wsResponse } from '../shared/responses';
-import type { ConnectionItem } from '../shared/types';
+import { formatEchoMessage, formatErrorMessage, wsResponse } from '../shared/responses';
+import type { ConnectionItem, PlayerItem } from '../shared/types';
 import { isExpiredEpoch, parseEchoPayload, ValidationError } from '../shared/validation';
 import {
   type ConnectionSender,
@@ -15,7 +16,7 @@ export interface EchoDeps {
   ddb: DynamoDBDocumentClient;
   tableName: string;
   createSender: (endpoint: string) => ConnectionSender;
-  nowSeconds?: () => number;
+  now?: () => Date;
 }
 
 export async function handleEcho(
@@ -27,15 +28,9 @@ export async function handleEcho(
     return wsResponse(400, { error: 'Missing WebSocket request context' });
   }
 
-  let payload: ReturnType<typeof parseEchoPayload>;
-  try {
-    payload = parseEchoPayload(event.body);
-  } catch (err) {
-    if (err instanceof ValidationError) {
-      return wsResponse(400, { error: err.message });
-    }
-    throw err;
-  }
+  const nowDate = (deps.now ?? (() => new Date()))();
+  const nowIso = nowDate.toISOString();
+  const nowSec = Math.floor(nowDate.getTime() / 1000);
 
   const connRes = await deps.ddb.send(
     new GetCommand({
@@ -45,24 +40,66 @@ export async function handleEcho(
     }),
   );
   const conn = connRes.Item as ConnectionItem | undefined;
-  const nowSec = (deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000)))();
   if (!conn || isExpiredEpoch(conn.expiresAt, nowSec)) {
     return wsResponse(403, { error: 'Connection is not active' });
   }
 
+  const playerRes = await deps.ddb.send(
+    new GetCommand({
+      TableName: deps.tableName,
+      Key: partyKeys.player(conn.partyId, conn.userId),
+      ConsistentRead: true,
+    }),
+  );
+  const player = playerRes.Item as PlayerItem | undefined;
+  if (!player || isExpiredEpoch(player.expiresAt, nowSec) || player.connectionId !== connectionId) {
+    // Delete only this orphaned CONN# entry; never touch PLAYER# if a newer connectionId owns it.
+    await deps.ddb.send(
+      new DeleteCommand({
+        TableName: deps.tableName,
+        Key: partyKeys.connection(connectionId),
+      }),
+    );
+    return wsResponse(403, { error: 'Connection is no longer active' });
+  }
+
   const endpoint = managementEndpointFromContext(domainName, stage);
   const sender = deps.createSender(endpoint);
+
+  let payload: ReturnType<typeof parseEchoPayload>;
+  try {
+    payload = parseEchoPayload(event.body);
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      const errorDelivery = await sender.postToConnection(
+        connectionId,
+        formatErrorMessage(err.code, err.message),
+      );
+      if (errorDelivery === 'gone') {
+        await cleanupStaleConnection(
+          deps.ddb,
+          deps.tableName,
+          { connectionId, partyId: conn.partyId, userId: conn.userId },
+          nowIso,
+        );
+        return wsResponse(410, { error: 'Connection no longer exists' });
+      }
+      return wsResponse(400, { error: err.message });
+    }
+    throw err;
+  }
+
   const delivery = await sender.postToConnection(
     connectionId,
     formatEchoMessage(conn.userId, conn.partyId, payload.message),
   );
 
   if (delivery === 'gone') {
-    await deps.ddb.send(
-      new DeleteCommand({
-        TableName: deps.tableName,
-        Key: partyKeys.connection(connectionId),
-      }),
+    await cleanupStaleConnection(
+      deps.ddb,
+      deps.tableName,
+      { connectionId, partyId: conn.partyId, userId: conn.userId },
+      nowIso,
     );
     console.log(JSON.stringify({ event: 'ws_echo_gone', partyId: conn.partyId, userId: conn.userId, connectionId }));
     return wsResponse(410, { error: 'Connection no longer exists' });

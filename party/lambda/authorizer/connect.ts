@@ -72,18 +72,24 @@ export async function authorizeConnect(
     return policy('unauthorized', 'Deny', methodArn);
   }
 
-  const playersRes = await deps.ddb.send(
-    new QueryCommand({
-      TableName: deps.tableName,
-      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-      ExpressionAttributeValues: {
-        ':pk': `PARTY#${partyId}`,
-        ':prefix': 'PLAYER#',
-      },
-      ConsistentRead: true,
-    }),
-  );
-  const players = (playersRes.Items ?? []) as PlayerItem[];
+  const players: PlayerItem[] = [];
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const playersRes = await deps.ddb.send(
+      new QueryCommand({
+        TableName: deps.tableName,
+        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+        ExpressionAttributeValues: {
+          ':pk': `PARTY#${partyId}`,
+          ':prefix': 'PLAYER#',
+        },
+        ConsistentRead: true,
+        ExclusiveStartKey: startKey,
+      }),
+    );
+    players.push(...((playersRes.Items ?? []) as PlayerItem[]));
+    startKey = playersRes.LastEvaluatedKey;
+  } while (startKey);
   const matched = players.find(
     (p) => !isExpiredEpoch(p.expiresAt, nowSec) && verifyJoinToken(rawToken, p.tokenHash),
   );

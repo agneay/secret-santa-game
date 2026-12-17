@@ -67,11 +67,26 @@ export async function handleConnect(
     expiresAt: player.expiresAt,
   };
 
+  // Optimistic concurrency: ensure PLAYER#<userId>.connectionId did not change since our read.
+  const expectedOldCid = player.connectionId;
+  const updateCondition = expectedOldCid
+    ? 'attribute_exists(PK) AND expiresAt > :nowEpoch AND connectionId = :expectedCid'
+    : 'attribute_exists(PK) AND expiresAt > :nowEpoch AND attribute_not_exists(connectionId)';
+
+  const expressionValues: Record<string, unknown> = {
+    ':cid': connectionId,
+    ':status': 'CONNECTED',
+    ':now': nowIso,
+    ':nowEpoch': nowSec,
+    ...(expectedOldCid ? { ':expectedCid': expectedOldCid } : {}),
+  };
+
   const transactItems: NonNullable<ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems']> = [
     {
       Put: {
         TableName: deps.tableName,
         Item: connectionItem,
+        ConditionExpression: 'attribute_not_exists(PK)',
       },
     },
     {
@@ -79,28 +94,33 @@ export async function handleConnect(
         TableName: deps.tableName,
         Key: partyKeys.player(partyId, userId),
         UpdateExpression: 'SET connectionId = :cid, connectionStatus = :status, updatedAt = :now',
-        ConditionExpression: 'attribute_exists(PK) AND expiresAt > :nowEpoch',
-        ExpressionAttributeValues: {
-          ':cid': connectionId,
-          ':status': 'CONNECTED',
-          ':now': nowIso,
-          ':nowEpoch': nowSec,
-        },
+        ConditionExpression: updateCondition,
+        ExpressionAttributeValues: expressionValues,
       },
     },
   ];
 
-  const replacedPrevious = Boolean(player.connectionId && player.connectionId !== connectionId);
-  if (replacedPrevious && player.connectionId) {
+  const replacedPrevious = Boolean(expectedOldCid && expectedOldCid !== connectionId);
+  if (replacedPrevious && expectedOldCid) {
     transactItems.push({
       Delete: {
         TableName: deps.tableName,
-        Key: partyKeys.connection(player.connectionId),
+        Key: partyKeys.connection(expectedOldCid),
       },
     });
   }
 
-  await deps.ddb.send(new TransactWriteCommand({ TransactItems: transactItems }));
+  try {
+    await deps.ddb.send(new TransactWriteCommand({ TransactItems: transactItems }));
+  } catch (err) {
+    if ((err as { name?: string }).name === 'TransactionCanceledException') {
+      // Atomic transaction rolled back: no CONN# record was created for the losing socket.
+      console.warn(JSON.stringify({ event: 'ws_connect_conflict', partyId, userId, connectionId }));
+      return wsResponse(409, { error: 'Concurrent connection update; please retry' });
+    }
+    throw err;
+  }
+
   console.log(JSON.stringify({ event: 'ws_connected', partyId, userId, connectionId, replacedPrevious }));
   return wsResponse(200);
 }

@@ -52,9 +52,11 @@ describe('token-hash utilities', () => {
   });
 
   it('seed helper stores only the token hash in DynamoDB items, never the raw token', () => {
-    const seeded = buildSeedRecords({ groupId: 'g-1', userId: 'u-1', partyId: 'pty-seed1' });
-    const serialized = JSON.stringify(seeded.items);
-    expect(serialized).not.toContain(seeded.rawJoinToken);
-    expect(serialized).toContain(hashJoinToken(seeded.rawJoinToken));
+    const seeded = buildSeedRecords({ groupId: 'g-1', userIds: ['u-1', 'u-2'], partyId: 'pty-seed1' });
+    const serialized = JSON.stringify([seeded.groupItem, seeded.metaItem, ...seeded.players.map((p) => p.item)]);
+    for (const p of seeded.players) {
+      expect(serialized).not.toContain(p.rawJoinToken);
+      expect(serialized).toContain(hashJoinToken(p.rawJoinToken));
+    }
   });
 });
