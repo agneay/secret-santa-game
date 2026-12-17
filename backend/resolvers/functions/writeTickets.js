@@ -3,12 +3,19 @@
 import { util } from '@aws-appsync/utils';
 
 const TICKET_LIFETIME_SECONDS = 2 * 24 * 60 * 60;
+const MAX_ENDPOINT_LENGTH = 512;
 
 export function request(ctx) {
   const { groupId, tickets } = ctx.args;
   if (tickets.length === 0 || tickets.length > 99) {
     util.error('openParty needs between 1 and 99 tickets', 'ValidationError');
   }
+  // Clients connect to whatever endpoint they're given, so accept only a secure WebSocket URL.
+  tickets.forEach((t) => {
+    if (t.endpoint.length > MAX_ENDPOINT_LENGTH || !util.matches('^wss://[^\\s/?#]+(/[^\\s?#]*)?$', t.endpoint)) {
+      util.error('Each ticket endpoint must be a wss:// URL without a query string', 'ValidationError');
+    }
+  });
   const expiresAt = util.time.nowEpochSeconds() + TICKET_LIFETIME_SECONDS;
   const transactItems = tickets.map((t) => ({
     table: ctx.env.PARTY_TICKETS_TABLE,
@@ -16,8 +23,7 @@ export function request(ctx) {
     key: util.dynamodb.toMapValues({ groupId, userId: t.userId }),
     attributeValues: util.dynamodb.toMapValues({
       gameSessionId: t.gameSessionId,
-      ip: t.ip,
-      port: t.port,
+      endpoint: t.endpoint,
       playerSessionId: t.playerSessionId,
       expiresAt,
     }),
