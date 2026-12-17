@@ -1,0 +1,9 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "stage": "sandbox",
+    "region": "",
+    "account": "",
+    "@aws-cdk/core:defaultCrossStackReferences": "weak"
+  }
+}
