@@ -1,0 +1,11 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "stage": "sandbox",
+    "mock": "false",
+    "modelId": "amazon.nova-micro-v1:0",
+    "voiceId": "Matthew",
+    "callerAccountId": "",
+    "callerRoleArns": ""
+  }
+}

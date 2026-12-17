@@ -1,0 +1,35 @@
+{
+  "name": "secret-santa-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI API for Secret Santa: The Game (AWS account D): gift ideas (Bedrock) and voice lines (Polly)",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run",
+    "synth": "cdk synth --strict",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy",
+    "destroy": "cdk destroy",
+    "smoke": "tsx scripts/sigv4-test.ts"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@aws-crypto/sha256-js": "^6.0.1",
+    "@aws-sdk/client-bedrock-runtime": "^3.1192.0",
+    "@aws-sdk/client-polly": "^3.1192.0",
+    "@aws-sdk/client-s3": "^3.1192.0",
+    "@aws-sdk/credential-provider-node": "^3.973.1",
+    "@aws-sdk/s3-request-presigner": "^3.1192.0",
+    "@smithy/signature-v4": "^5.7.6",
+    "@types/aws-lambda": "^8.10.0",
+    "@types/node": "^22.0.0",
+    "aws-cdk": "^2.1151.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
