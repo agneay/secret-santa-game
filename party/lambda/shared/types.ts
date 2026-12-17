@@ -1,4 +1,4 @@
-export type PartyStatus = 'LOBBY' | 'COUNTDOWN' | 'RUNNING' | 'RESULTS';
+export type PartyStatus = 'LOBBY' | 'STARTING' | 'RUNNING' | 'FINALIZING' | 'COMPLETED' | 'CANCELLED';
 export type ConnectionStatus = 'PENDING' | 'CONNECTED' | 'DISCONNECTED';
 
 export interface GroupPartyItem {
@@ -17,6 +17,15 @@ export interface PartyMetaItem {
   partyId: string;
   groupId: string;
   status: PartyStatus;
+  round?: number;
+  startsAt?: string;
+  endsAt?: string;
+  startsAtEpochMs?: number;
+  endsAtEpochMs?: number;
+  lastBroadcastAtMs?: number;
+  timerExecutionArn?: string;
+  winnerId?: string | null;
+  finalizedAt?: string;
   createdAt: string;
   updatedAt: string;
   expiresAt: number;
@@ -31,6 +40,10 @@ export interface PlayerItem {
   tokenHash: string;
   connectionId?: string;
   connectionStatus: ConnectionStatus;
+  score?: number;
+  lastSeq?: number;
+  lastTapAtMs?: number;
+  badges?: string[];
   createdAt: string;
   updatedAt: string;
   expiresAt: number;
@@ -49,11 +62,15 @@ export interface ConnectionItem {
   expiresAt: number;
 }
 
-export interface LeaderboardEntryItem {
-  groupId: string;
+export interface LeaderboardEntry {
   userId: string;
   score: number;
   badges: string[];
+}
+
+export interface LeaderboardEntryItem extends LeaderboardEntry {
+  groupId: string;
+  partyId?: string;
   updatedAt: string;
 }
 

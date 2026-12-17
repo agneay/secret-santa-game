@@ -22,7 +22,8 @@ new PartyRealtimeStack(app, `${config.stackPrefix}-Realtime`, {
   env,
   config,
   partyStateTable: dataStack.partyStateTable,
-  description: 'Secret Santa Party: API Gateway WebSocket API, authorizer, and Milestone 1 route handlers',
+  leaderboardTable: dataStack.leaderboardTable,
+  description: 'Secret Santa Party: Party API, WebSocket game routes, and Step Functions round timer',
 });
 
 Tags.of(app).add('project', 'secret-santa');

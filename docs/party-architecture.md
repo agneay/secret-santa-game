@@ -56,7 +56,7 @@ flowchart LR
 | Party API | Lambda function URL (`AWS_IAM`) | `POST /party` creates the party and one join token per player. `GET /leaderboard` reads results. Same auth as today. |
 | Real-time channel | API Gateway WebSocket API | Players connect with `wss://`. Works in WebGL and on Android. |
 | Join check | Lambda REQUEST authorizer on `$connect` | Accepts a connection only with a valid, unexpired join token for that party. |
-| Game logic | Lambda per route: `$connect`, `$disconnect`, `start`, `tap` | Server-authoritative: the server keeps the clock and the score. |
+| Game logic | Lambda per route: `$connect`, `$disconnect`, `sync`, `start`, `tap` | Server-authoritative: the server keeps the clock and the score. |
 | Round timer | Step Functions (Standard) | Waits until the round's end time, then calls the finalize step. No server sits waiting. |
 | State | DynamoDB (on-demand) | Party, players, connections and scores. Items expire with a TTL. |
 | Results | DynamoDB leaderboard table | Unchanged from the original plan. |
@@ -83,7 +83,8 @@ sequenceDiagram
   P->>AS: myPartyTicket(groupId)
   AS-->>P: {endpoint, gameSessionId, playerSessionId}
   P->>WS: connect wss://…?party=…&token=…
-  WS-->>P: lobby (who's connected)
+  P->>WS: {"action":"sync"}
+  WS-->>P: lobby (who's connected) + active countdown/progress if running
   P->>WS: {"action":"start"}
   WS-->>P: countdown {startsAt, endsAt, serverTime}
   WS->>SM: start timer (wait until endsAt)
@@ -111,8 +112,8 @@ response: { "gameSessionId": "pty-…",                                      # t
 ```
 
 - `ip` and `port` are gone. `endpoint` replaces them.
-- Calling it again for the same `groupId` while the party is open returns the same party and the
-  same tokens, so the workflow can retry safely.
+- Calling it again for the same `groupId` before anyone connects returns the same party with **new**
+  tokens; the caller must use the tokens from the latest response.
 - `GET /leaderboard` doesn't change.
 
 **GraphQL `PartyTicket`** (section 1): swap `ip: String!` and `port: Int!` for `endpoint: String!`.
@@ -131,7 +132,8 @@ Messages are JSON. API Gateway picks the route from `action`.
 
 | Direction | Message | Notes |
 | --- | --- | --- |
-| client → server | `{"action":"start"}` | Allowed when at least 2 players are connected and no round is running. Any player can press it. |
+| client → server | `{"action":"sync"}` | Sent right after `onOpen` (and after reconnect) to fetch current `lobby` plus `countdown`/`progress` if a round is running, or latest `results` if completed. |
+| client → server | `{"action":"start"}` | Allowed when at least 2 players are connected and party is in `LOBBY` or `COMPLETED` (replay). Any player can press it. |
 | client → server | `{"action":"tap","n":5,"seq":12}` | Taps since the last message, sent every 250 ms. |
 | server → client | `{"type":"lobby","players":[{"userId":"u-1","connected":true}]}` | On every connect and disconnect. |
 | server → client | `{"type":"countdown","round":1,"startsAt":"…","endsAt":"…","serverTime":"…"}` | 5-second countdown, then a 60-second round. Clients use `serverTime` to correct their clock. |
@@ -149,8 +151,8 @@ The server owns the clock and the score; the client only reports taps.
 - **Time.** `start` sets `startsAt = now + 5 s` and `endsAt = startsAt + 60 s` with a
   conditional write, so two players pressing start at once create one round. Taps outside
   that window are rejected.
-- **Score.** Each `tap` handler adds `min(n, 6)` to the score with an atomic DynamoDB `ADD`.
-  That caps a player at 24 taps a second, more than a human can do.
+- **Score.** Each `tap` handler adds `min(n, 6, ceil(elapsedSec * 24))` (minimum `1` per batch) to the score with an atomic DynamoDB `ADD`.
+  That keeps the ~24 taps/second ceiling while accepting jittery mobile/Wi-Fi batches cleanly.
 - **Replays.** A message with a `seq` at or below the last one seen is dropped.
 - **Broadcasts.** After a score update, the handler broadcasts progress only if the last
   broadcast was more than 250 ms ago (a conditional update on `lastBroadcastAt`).

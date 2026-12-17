@@ -11,7 +11,7 @@ const PAST_SEC = NOW_SEC - 60;
 function makeEvent(query?: Record<string, string>): APIGatewayRequestAuthorizerEvent {
   return {
     type: 'REQUEST',
-    methodArn: 'arn:aws:execute-api:ap-south-1:670163018229:api123/prod/$connect',
+    methodArn: 'arn:aws:execute-api:ap-south-1:123456789012:api123/prod/$connect',
     resource: '$connect',
     path: '$connect',
     httpMethod: 'GET',

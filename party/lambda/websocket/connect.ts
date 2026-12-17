@@ -1,15 +1,22 @@
 import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from 'aws-lambda';
-import { getDdbClient, partyKeys, requireTableName } from '../shared/dynamodb';
-import { wsResponse } from '../shared/responses';
+import { getDdbClient, partyKeys, queryPartyPlayers, requireTableName } from '../shared/dynamodb';
+import { formatLobbyMessage, wsResponse } from '../shared/responses';
 import type { ConnectionItem, PlayerItem } from '../shared/types';
 import { isExpiredEpoch, validateId } from '../shared/validation';
+import { broadcastToParty } from '../utils/broadcast';
+import {
+  type ConnectionSender,
+  createConnectionSender,
+  managementEndpointFromContext,
+} from '../utils/websocket-management';
 
 export interface ConnectDeps {
   ddb: DynamoDBDocumentClient;
   tableName: string;
   now?: () => Date;
+  createSender?: (endpoint: string) => ConnectionSender;
 }
 
 type WebsocketEventWithAuthorizer = APIGatewayProxyWebsocketEventV2 & {
@@ -122,6 +129,48 @@ export async function handleConnect(
   }
 
   console.log(JSON.stringify({ event: 'ws_connected', partyId, userId, connectionId, replacedPrevious }));
+
+  // Best-effort Management API actions (close superseded socket, notify existing players of lobby).
+  if (deps.createSender && event.requestContext.domainName && event.requestContext.stage) {
+    const sender = deps.createSender(
+      managementEndpointFromContext(event.requestContext.domainName, event.requestContext.stage),
+    );
+    if (replacedPrevious && expectedOldCid && sender.deleteConnection) {
+      try {
+        await sender.deleteConnection(expectedOldCid);
+      } catch (deleteErr) {
+        console.warn(
+          JSON.stringify({
+            event: 'ws_reconnect_close_old_error',
+            partyId,
+            error: (deleteErr as Error).name,
+          }),
+        );
+      }
+    }
+
+    try {
+      const players = await queryPartyPlayers(deps.ddb, deps.tableName, partyId);
+      const otherPlayers = players.filter((p) => p.connectionId && p.connectionId !== connectionId);
+      if (otherPlayers.length > 0) {
+        await broadcastToParty({
+          players: otherPlayers,
+          payload: formatLobbyMessage(
+            players.map((p) => ({ userId: p.userId, connected: p.connectionStatus === 'CONNECTED' })),
+          ),
+          sender,
+          ddb: deps.ddb,
+          tableName: deps.tableName,
+          nowIso,
+        });
+      }
+    } catch (broadcastErr) {
+      console.warn(
+        JSON.stringify({ event: 'ws_connect_lobby_broadcast_error', partyId, error: (broadcastErr as Error).name }),
+      );
+    }
+  }
+
   return wsResponse(200);
 }
 
@@ -130,6 +179,7 @@ export const handler = async (event: WebsocketEventWithAuthorizer): Promise<APIG
     return await handleConnect(event, {
       ddb: getDdbClient(),
       tableName: requireTableName('PARTY_STATE_TABLE'),
+      createSender: createConnectionSender,
     });
   } catch (err) {
     console.error(JSON.stringify({ event: 'ws_connect_error', error: (err as Error).name }));

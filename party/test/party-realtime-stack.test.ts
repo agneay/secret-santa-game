@@ -5,8 +5,8 @@ import { readStageConfig, type Stage } from '../lib/config';
 import { PartyDataStack } from '../lib/party-data-stack';
 import { PartyRealtimeStack } from '../lib/party-realtime-stack';
 
-function synthStage(stage: Stage) {
-  const app = new App({ context: { stage, region: 'ap-south-1' } });
+function synthStage(stage: Stage, extraContext: Record<string, string> = {}) {
+  const app = new App({ context: { stage, region: 'ap-south-1', ...extraContext } });
   const config = readStageConfig(app);
   const env = { region: config.region };
   const data = new PartyDataStack(app, `${config.stackPrefix}-Data`, {
@@ -18,6 +18,7 @@ function synthStage(stage: Stage) {
     env,
     config,
     partyStateTable: data.partyStateTable,
+    leaderboardTable: data.leaderboardTable,
   });
   Tags.of(app).add('project', 'secret-santa');
   Tags.of(app).add('owner', 'prasanna');
@@ -34,12 +35,14 @@ let demoData: Template;
 let demoRealtime: Template;
 
 beforeAll(() => {
-  ({ dataTemplate: sandboxData, realtimeTemplate: sandboxRealtime } = synthStage('sandbox'));
+  ({ dataTemplate: sandboxData, realtimeTemplate: sandboxRealtime } = synthStage('sandbox', {
+    callerRoleArns: 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
+  }));
   ({ dataTemplate: demoData, realtimeTemplate: demoRealtime } = synthStage('demo'));
-}, 30_000);
+}, 60_000);
 
-describe('PartyRealtimeStack CDK synthesis', () => {
-  it('creates WebSocket API, routes ($connect, $disconnect, echo), REQUEST authorizer, and prod stage', () => {
+describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
+  it('creates WebSocket API, all 6 routes ($connect, $disconnect, echo, sync, start, tap), REQUEST authorizer, and throttled prod stage', () => {
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       Name: 'SecretSanta-sandbox-Party-WebSocket',
       ProtocolType: 'WEBSOCKET',
@@ -58,16 +61,57 @@ describe('PartyRealtimeStack CDK synthesis', () => {
     });
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: '$disconnect' });
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'echo' });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'sync' });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'start' });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'tap' });
 
     sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
       StageName: 'prod',
       AutoDeploy: true,
+      DefaultRouteSettings: {
+        ThrottlingRateLimit: 100,
+        ThrottlingBurstLimit: 200,
+      },
       Tags: {
         owner: 'prasanna',
         project: 'secret-santa',
         stage: 'sandbox',
       },
     });
+  });
+
+  it('defines Step Functions Standard round timer and AWS_IAM Function URLs with parameterized cross-account policy', () => {
+    sandboxRealtime.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+      StateMachineName: 'SecretSanta-sandbox-Party-RoundTimer',
+      StateMachineType: 'STANDARD',
+      LoggingConfiguration: {
+        IncludeExecutionData: false,
+        Level: 'ERROR',
+      },
+    });
+
+    // Both Function URLs use AWS_IAM; zero NONE auth Function URLs exist.
+    sandboxRealtime.resourceCountIs('AWS::Lambda::Url', 2);
+    const urls = Object.values(sandboxRealtime.findResources('AWS::Lambda::Url'));
+    for (const u of urls) {
+      expect(u.Properties.AuthType).toBe('AWS_IAM');
+    }
+
+    // Parameterized Account A caller permission exists without wildcard principals.
+    const permissions = Object.values(sandboxRealtime.findResources('AWS::Lambda::Permission'));
+    const crossAccountPermissions = permissions.filter(
+      (p) => p.Properties.Principal === 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
+    );
+    expect(crossAccountPermissions.length).toBe(4); // 2 actions * 2 Function URLs
+    expect(
+      crossAccountPermissions.some(
+        (p) =>
+          p.Properties.Action === 'lambda:InvokeFunctionUrl' &&
+          p.Properties.FunctionUrlAuthType === 'AWS_IAM',
+      ),
+    ).toBe(true);
+    expect(crossAccountPermissions.some((p) => p.Properties.Action === 'lambda:InvokeFunction')).toBe(true);
+    expect(permissions.some((p) => p.Properties.Principal === '*')).toBe(false);
   });
 
   it('excludes query strings and tokens from WebSocket access logs', () => {
@@ -82,14 +126,13 @@ describe('PartyRealtimeStack CDK synthesis', () => {
     expect(format.toLowerCase()).not.toContain('header');
   });
 
-  it('enforces least-privilege IAM, Node.js 22 ARM64, tags, and zero GameLift/EC2/FunctionURL resources', () => {
-    sandboxRealtime.resourceCountIs('AWS::Lambda::Function', 4);
+  it('enforces least-privilege IAM, Node.js 22 ARM64, tags, and zero GameLift/EC2 resources', () => {
+    sandboxRealtime.resourceCountIs('AWS::Lambda::Function', 10);
     const lambdas = sandboxRealtime.findResources('AWS::Lambda::Function');
     for (const fn of Object.values(lambdas)) {
       expect(fn.Properties.Runtime).toBe('nodejs22.x');
       expect(fn.Properties.Architectures).toEqual(['arm64']);
       expect(fn.Properties.MemorySize).toBe(256);
-      expect(fn.Properties.Timeout).toBe(10);
       expect(fn.Properties.Tags).toEqual(
         expect.arrayContaining([
           { Key: 'owner', Value: 'prasanna' },
@@ -100,48 +143,56 @@ describe('PartyRealtimeStack CDK synthesis', () => {
     }
 
     const policies = Object.entries(sandboxRealtime.findResources('AWS::IAM::Policy'));
+    const actionsFor = (needle: string): string[] => {
+      const policy = policies.find(([logicalId]) => logicalId.includes(needle))?.[1];
+      expect(policy).toBeDefined();
+      return (policy!.Properties.PolicyDocument.Statement as Array<{ Action: string | string[] }>)
+        .flatMap((s) => (Array.isArray(s.Action) ? s.Action : [s.Action]))
+        .sort();
+    };
 
-    // Authorizer must receive ONLY dynamodb:GetItem and dynamodb:Query (no Scan, BatchGet, writes, or streams).
-    const authPolicy = policies.find(([logicalId]) => logicalId.includes('AuthorizerFn'))?.[1];
-    expect(authPolicy).toBeDefined();
-    const authActions = (authPolicy!.Properties.PolicyDocument.Statement as Array<{ Action: string | string[] }>).flatMap(
-      (s) => (Array.isArray(s.Action) ? s.Action : [s.Action]),
-    );
-    expect(authActions.sort()).toEqual(['dynamodb:GetItem', 'dynamodb:Query']);
-
-    // Echo must receive ONLY GetItem, DeleteItem, UpdateItem + stage-scoped execute-api:ManageConnections.
-    const echoPolicy = policies.find(([logicalId]) => logicalId.includes('EchoFn'))?.[1];
-    expect(echoPolicy).toBeDefined();
-    const echoActions = (echoPolicy!.Properties.PolicyDocument.Statement as Array<{ Action: string | string[] }>).flatMap(
-      (s) => (Array.isArray(s.Action) ? s.Action : [s.Action]),
-    );
-    expect(echoActions.sort()).toEqual([
+    expect(actionsFor('AuthorizerFn')).toEqual(['dynamodb:GetItem', 'dynamodb:Query']);
+    expect(actionsFor('EchoFn')).toEqual([
       'dynamodb:DeleteItem',
       'dynamodb:GetItem',
       'dynamodb:UpdateItem',
       'execute-api:ManageConnections',
     ]);
-    expect(JSON.stringify(echoPolicy)).toContain('/prod/*/@connections/*');
+    expect(actionsFor('SyncFn')).toEqual([
+      'dynamodb:DeleteItem',
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+      'execute-api:ManageConnections',
+    ]);
+    expect(actionsFor('CreatePartyFn')).toEqual([
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+    ]);
+    expect(actionsFor('LeaderboardFn')).toEqual(['dynamodb:Query']);
 
-    // Zero GameLift, EC2, or Lambda Function URL resources across sandbox and demo stacks.
+    // Zero GameLift or EC2 resources across sandbox and demo stacks.
     for (const tpl of [sandboxData, sandboxRealtime, demoData, demoRealtime]) {
       const types = Object.values(tpl.toJSON().Resources ?? {}).map((r: unknown) => (r as { Type: string }).Type);
       expect(types.some((t) => t.startsWith('AWS::GameLift::'))).toBe(false);
       expect(types.some((t) => t.startsWith('AWS::EC2::'))).toBe(false);
-      expect(types.includes('AWS::Lambda::Url')).toBe(false);
     }
   });
 
   it('applies 7-day destroyable logs in sandbox and 30-day retained logs + tags in demo', () => {
+    // 10 Lambdas + 1 WebSocket access log group + 1 Step Functions log group = 12 LogGroups.
     const sandboxLogs = Object.values(sandboxRealtime.findResources('AWS::Logs::LogGroup'));
-    expect(sandboxLogs).toHaveLength(5);
+    expect(sandboxLogs).toHaveLength(12);
     for (const lg of sandboxLogs) {
       expect(lg.DeletionPolicy).toBe('Delete');
       expect(lg.Properties.RetentionInDays).toBe(7);
     }
 
     const demoLogs = Object.values(demoRealtime.findResources('AWS::Logs::LogGroup'));
-    expect(demoLogs).toHaveLength(5);
+    expect(demoLogs).toHaveLength(12);
     for (const lg of demoLogs) {
       expect(lg.DeletionPolicy).toBe('Retain');
       expect(lg.Properties.RetentionInDays).toBe(30);

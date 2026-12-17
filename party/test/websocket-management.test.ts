@@ -32,5 +32,11 @@ describe('websocket-management utilities', () => {
     fatal.name = 'TooManyRequestsException';
     sendSpy.mockRejectedValueOnce(fatal);
     await expect(sender.postToConnection('conn-1', { type: 'echo' })).rejects.toThrow('Throttle');
+
+    sendSpy.mockResolvedValueOnce({} as never);
+    await expect(sender.deleteConnection?.('conn-old')).resolves.toBe('deleted');
+
+    sendSpy.mockRejectedValueOnce(new GoneException({ message: 'Gone', $metadata: {} }));
+    await expect(sender.deleteConnection?.('conn-old')).resolves.toBe('gone');
   });
 });
