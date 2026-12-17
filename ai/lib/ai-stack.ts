@@ -1,0 +1,93 @@
+import { CfnOutput, Duration, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
+import { AccountPrincipal, ArnPrincipal, IPrincipal, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { Architecture, FunctionUrlAuthType, Runtime } from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
+import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { BlockPublicAccess, Bucket, BucketEncryption } from 'aws-cdk-lib/aws-s3';
+import { Construct } from 'constructs';
+import * as path from 'path';
+
+export interface AiStackProps extends StackProps {
+  stage: string;
+  /** Return contract-shaped mock answers without calling Bedrock or Polly. */
+  mock: boolean;
+  modelId: string;
+  voiceId: string;
+  /** Account A. Used only when no role ARNs are given yet. */
+  callerAccountId: string;
+  /** Account A roles allowed to call: GiftIdeasRoleArn, VoiceLineRoleArn, the reveal workflow role. */
+  callerRoleArns: string[];
+}
+
+export class AiStack extends Stack {
+  constructor(scope: Construct, id: string, props: AiStackProps) {
+    super(scope, id, props);
+    const isDemo = props.stage === 'demo';
+
+    // Private bucket: cached gift ideas (24 h) and Polly clips. Never public; reads go through presigned URLs.
+    const bucket = new Bucket(this, 'AiCache', {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: isDemo ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+      autoDeleteObjects: !isDemo,
+      lifecycleRules: [
+        { prefix: 'ideas/', expiration: Duration.days(1) },
+        { prefix: 'voice/', expiration: Duration.days(30) },
+      ],
+    });
+
+    const fn = new NodejsFunction(this, 'AiApi', {
+      entry: path.join(__dirname, '../lambda/handler.ts'),
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 512,
+      timeout: Duration.seconds(20),
+      logGroup: new LogGroup(this, 'AiApiLogs', { retention: RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }),
+      environment: {
+        BUCKET: bucket.bucketName,
+        MODEL_ID: props.modelId,
+        VOICE_ID: props.voiceId,
+        MOCK: props.mock ? 'true' : 'false',
+      },
+      bundling: { minify: true, sourceMap: true, target: 'node22' },
+    });
+
+    bucket.grantReadWrite(fn, 'ideas/*');
+    bucket.grantReadWrite(fn, 'voice/*');
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['bedrock:InvokeModel'],
+        resources: [`arn:aws:bedrock:${this.region}::foundation-model/${props.modelId}`],
+      }),
+    );
+    fn.addToRolePolicy(new PolicyStatement({ actions: ['polly:SynthesizeSpeech'], resources: ['*'] }));
+
+    const url = fn.addFunctionUrl({ authType: FunctionUrlAuthType.AWS_IAM });
+
+    // Resource policy: only account A's roles may call the URL (both actions are needed for function URLs).
+    const principals: IPrincipal[] = props.callerRoleArns.length
+      ? props.callerRoleArns.map((arn) => new ArnPrincipal(arn))
+      : props.callerAccountId
+        ? [new AccountPrincipal(props.callerAccountId)]
+        : [];
+    principals.forEach((principal, i) => {
+      fn.addPermission(`CallerUrl${i}`, {
+        principal,
+        action: 'lambda:InvokeFunctionUrl',
+        functionUrlAuthType: FunctionUrlAuthType.AWS_IAM,
+      });
+      fn.addPermission(`CallerInvoke${i}`, { principal, action: 'lambda:InvokeFunction' });
+    });
+
+    new CfnOutput(this, 'AiBaseUrl', {
+      value: url.url, // ends in '/'; the handler accepts both /ideas and //ideas
+      description: 'Give to Agneay as the backend context value aiBaseUrl',
+    });
+    new CfnOutput(this, 'AiAccountId', { value: this.account, description: 'Give to Agneay as aiAccountId' });
+    new CfnOutput(this, 'AiMode', { value: props.mock ? 'mock' : 'live' });
+    new CfnOutput(this, 'AllowedCallers', {
+      value: principals.length ? props.callerRoleArns.join(',') || props.callerAccountId : 'none (same-account only)',
+    });
+  }
+}
