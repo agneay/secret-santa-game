@@ -20,7 +20,7 @@
 | --- | --- | --- |
 | Days 1–2 | Repo set up, Region chosen, IaC tool picked, IAM roles for teammates, schema frozen | `schema.graphql` merged; teammates can assume their roles |
 | Week 1 | Cognito, AppSync and tables deployed; Draw Lambda; mock resolvers for gift ideas | Chetan can sign in and run a draw from Unity against your sandbox |
-| Week 2 | Dropout repair, real `giftIdeas` resolver, Firehose pipeline, alarms | A dropout re-links the chain without changing anyone else's assignment |
+| Week 2 | Dropout repair, real `giftIdeas` resolver, Firehose pipeline, alarms | A dropout re-links the chain with the smallest change, and only the affected givers are told |
 | Week 3 | Final deploy from `main`, load test with ~20 fake players, demo data | Demo runs end to end in account A |
 
 ## You hand over
@@ -80,8 +80,9 @@ blocking constraints. Use a randomized backtracking search; groups are under 50 
 Write assignments so each giver can read only their own.
 
 Then write Dropout repair for dropOut(groupId): remove the person and re-link only their
-giver to their receiver, if that pair is allowed. Otherwise make the smallest local swap.
-Never change or reveal other assignments.
+giver to their receiver, if that pair is allowed. Otherwise make the smallest local swap,
+and tell only the givers whose receiver changed. Never reveal other assignments. Follow the
+"Dropping out" rules in docs/integration-contracts.md (before the draw, after it, after reveal).
 
 Include unit tests: 3 people, 10 people with 5 off-limits pairs, an impossible case, and a dropout.
 Done when: the tests pass and runDraw works from AppSync for a 6-person test group.

@@ -11,7 +11,7 @@
 - The resource policy that lets account A's roles call them
 - The reveal-night workflow in `backend/reveal/` (it runs in account A):
   - EventBridge Scheduler: a wishlist-deadline nudge and the reveal-day trigger
-  - Step Functions: for each group, generate voice lines → call the Party API → push invites → publish each player's party details through AppSync
+  - Step Functions: for each group, pre-generate voice lines → call the Party API → `openParty` in AppSync with each player's ticket → push invites
   - SNS mobile push (Android through Firebase), plus in-game alerts as the fallback
 
 ## Tasks by phase
@@ -73,12 +73,14 @@ Done when: the test script gets ideas and a playable MP3 URL, and an unsigned re
 In backend/reveal/, define (with <Amplify Gen 2 | CDK>) a Step Functions state machine that,
 given groupId:
 1. reads the members and their assignments (with Agneay's IAM-authorized AppSync mutation or a direct read: ask him which),
-2. for each member, calls POST /voice with "Ho ho ho! You drew <name>!" (a Map state; at most 5 at a time),
+2. for each member, calls POST /voice with "Ho ho ho! You drew <name>!" to cache the clip
+   (a Map state; at most 5 at a time). Players fetch fresh links later through myVoiceLine,
 3. calls Prasanna's POST /party with the playerIds,
-4. publishes each player's {voiceUrl, ip, port, playerSessionId} to them through AppSync,
+4. calls the IAM-only openParty mutation with one {userId, gameSessionId, ip, port, playerSessionId}
+   ticket per player, which sets the group to REVEALED,
 5. sends an SNS push "Your Secret Santa reveal is live!".
-Use the HTTP Task or a small Lambda for the SigV4 calls. Add retries and a catch that marks
-the group REVEAL_FAILED. Also define EventBridge Scheduler schedules: a nudge 24 hours before the
+Use the HTTP Task or a small Lambda for the SigV4 calls. Add retries and a catch that raises a CloudWatch
+alarm and leaves the group DRAWN, so the workflow can be run again. Also define EventBridge Scheduler schedules: a nudge 24 hours before the
 wishlist deadline, and the reveal at the group's revealAt.
 Done when: starting it by hand for a test group completes, with mocks where a teammate isn't ready.
 ```

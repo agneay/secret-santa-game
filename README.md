@@ -15,8 +15,9 @@ assignment in a minigame and hears Santa announce who they drew.
 
 - **A valid draw with constraints.** No self-matches, no off-limits pairs, and a single
   gift chain wherever possible.
-- **Late dropouts.** When someone leaves, re-link only the broken part of the chain, so
-  nobody else's assignment changes or gets revealed.
+- **Late dropouts.** When someone leaves, re-link only the broken part of the chain. If that
+  isn't allowed, make the smallest swap that works. Only the givers whose receiver changed are
+  told, and nobody else's assignment is revealed.
 - **Privacy.** You can read only your own wishlist and your own assignment. The full
   pairing table never reaches a player's device.
 
