@@ -1,0 +1,91 @@
+# Secret Santa: The Game — AppSync schema.
+# The contract lives in docs/integration-contracts.md (section 1). Change it there first, by pull request.
+#
+# Auth: Cognito user pool is the default. Types the reveal workflow touches also allow IAM,
+# and openParty allows IAM only.
+
+schema {
+  query: Query
+  mutation: Mutation
+  subscription: Subscription
+}
+
+type Group @aws_cognito_user_pools @aws_iam {
+  id: ID!
+  name: String!
+  budget: Int!            # whole currency units, e.g. 1000
+  currency: String!       # "INR"
+  organiserId: ID!
+  members: [Member!]!
+  offLimits: [Pair!]!     # pairs who must not draw each other
+  status: GroupStatus!    # OPEN | DRAWN | REVEALED
+  revealAt: AWSDateTime
+}
+
+type Member @aws_cognito_user_pools @aws_iam {
+  userId: ID!
+  displayName: String!
+  city: String
+  avatarKey: String
+}
+
+type Pair @aws_cognito_user_pools @aws_iam {
+  a: ID!
+  b: ID!
+}
+
+type Wishlist   { userId: ID!, groupId: ID!, items: [String!]!, updatedAt: AWSDateTime! }   # owner-only
+type Assignment { groupId: ID!, giverId: ID!, receiverId: ID!, receiverName: String! }      # giver-only
+
+# One per player, written by the reveal workflow when the party opens. Owner-only.
+type PartyTicket {
+  groupId: ID!
+  userId: ID!
+  gameSessionId: String!
+  ip: String!
+  port: Int!
+  playerSessionId: String!
+}
+
+# A fresh presigned link to the player's own "You drew …" clip. Owner-only.
+type VoiceLine { url: AWSURL!, expiresAt: AWSDateTime! }
+
+enum GroupStatus { OPEN DRAWN REVEALED }
+
+type Query {
+  myGroups: [Group!]!
+  myWishlist(groupId: ID!): Wishlist
+  myAssignment(groupId: ID!): Assignment
+  myPartyTicket(groupId: ID!): PartyTicket     # null until the party opens
+  myVoiceLine(groupId: ID!): VoiceLine         # only when status is REVEALED; resolver calls POST /voice (account D)
+  giftIdeas(groupId: ID!): [String!]!          # resolver calls the AI API (account D)
+}
+
+type Mutation {
+  createGroup(name: String!, budget: Int!, currency: String!): Group!
+  joinGroup(groupId: ID!): Group!
+  setOffLimits(groupId: ID!, pairs: [PairInput!]!): Group!     # organiser only, status OPEN
+  setRevealAt(groupId: ID!, revealAt: AWSDateTime!): Group!     # organiser only, before REVEALED
+  saveWishlist(groupId: ID!, items: [String!]!): Wishlist!
+  runDraw(groupId: ID!): Group!                                 # organiser only
+  dropOut(groupId: ID!): Group!                                 # see "Dropping out" in the contract
+
+  # Called only by the reveal workflow (IAM auth). Stores one ticket per player
+  # and sets the group's status to REVEALED.
+  openParty(groupId: ID!, tickets: [PartyTicketInput!]!): Group! @aws_iam
+}
+
+type Subscription {
+  onGroupUpdated(groupId: ID!): Group
+    @aws_subscribe(mutations: ["joinGroup", "setOffLimits", "setRevealAt", "runDraw", "dropOut", "openParty"])
+}
+
+input PairInput { a: ID!, b: ID! }
+
+input PartyTicketInput {
+  userId: ID!
+  gameSessionId: String!
+  ip: String!
+  port: Int!
+  playerSessionId: String!
+}
