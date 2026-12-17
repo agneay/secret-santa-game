@@ -1,7 +1,7 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type { AppSyncIdentityCognito, AppSyncResolverEvent } from 'aws-lambda';
-import { randomInt } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { Pair } from './draw';
 
 export const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
@@ -113,5 +113,8 @@ async function queryAll<T>(table: string, groupId: string): Promise<T[]> {
 export const loadMembers = (groupId: string) => queryAll<MemberItem>(tableNames.members, groupId);
 export const loadAssignments = (groupId: string) => queryAll<AssignmentItem>(tableNames.assignments, groupId);
 
-/** Cryptographically strong randomness for the draw, so nobody can predict or game it. */
-export const secureRng = (): number => randomInt(0, 2 ** 48) / 2 ** 48;
+/**
+ * Cryptographically strong randomness for the draw, so nobody can predict or game it.
+ * 48 random bits scaled to [0, 1). (crypto.randomInt only allows ranges below 2^48.)
+ */
+export const secureRng = (): number => randomBytes(6).readUIntBE(0, 6) / 2 ** 48;
