@@ -1,0 +1,44 @@
+# Secrets and local config
+.env
+.env.*
+*.pem
+config/*.local.*
+.aws/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node / CDK / Amplify
+node_modules/
+cdk.out/
+.amplify/
+amplify_outputs*.json
+
+# Python
+__pycache__/
+.venv/
+
+# Unity
+unity/[Ll]ibrary/
+unity/[Tt]emp/
+unity/[Oo]bj/
+unity/[Bb]uild/
+unity/[Bb]uilds/
+unity/[Ll]ogs/
+unity/[Uu]ser[Ss]ettings/
+unity/[Mm]emoryCaptures/
+unity/*.csproj
+unity/*.sln
+unity/*.user
+unity/*.pidb
+unity/*.booproj
+unity/*.svd
+unity/*.pdb
+unity/*.mdb
+unity/*.opendb
+unity/*.VC.db
+unity/*.apk
+unity/*.aab
