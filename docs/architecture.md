@@ -24,11 +24,11 @@ An [SVG version](images/secret_santa_unity_game_aws.svg) of the diagram stays sh
 | Reveal night | EventBridge Scheduler | Wishlist-deadline nudges, reveal-day trigger | A | Deeraj |
 | Reveal night | Step Functions | Reveal-night workflow: voice lines, party, push | A | Deeraj |
 | Reveal night | SNS | Mobile push (Android through Firebase) | A | Deeraj |
-| Reveal night | GameLift Realtime | Live party session with the unwrap minigame | C | Prasanna |
+| Reveal night | API Gateway WebSocket + Lambda + Step Functions | Live party with the unwrap minigame ([design](party-architecture.md)) | C | Prasanna |
 | AI | Bedrock | Gift ideas within budget | D | Deeraj |
 | AI | Polly + S3 | Santa's "You drew …" voice line, cached in S3 | D | Deeraj |
 | Telemetry | Firehose → S3 → Athena | Game events into a data lake you can query | A | Agneay |
-| Ops | CloudWatch | Logs and alarms for Lambda, AppSync and GameLift | all | each owner |
+| Ops | CloudWatch | Logs and alarms for Lambda, AppSync and API Gateway | all | each owner |
 
 Unity has no official AWS icon, so the diagram draws it as a generic client.
 
@@ -41,13 +41,13 @@ Unity has no official AWS icon, so the diagram draws it as a generic client.
 5. **Draw.** The organiser starts the draw. The Draw Lambda writes assignments that only each giver can read.
    If someone drops out, the Dropout-repair Lambda re-links the chain.
 6. **Reveal day.** EventBridge Scheduler starts the reveal-night Step Functions workflow.
-7. **Open the party.** The workflow calls the Party API (account C), which creates a GameLift Realtime session.
+7. **Open the party.** The workflow calls the Party API (account C), which creates the party and a join token per player.
 8. **Push.** The workflow sends an SNS push notification inviting everyone.
 9. **Open the game.** Players open the game from the notification. Each one fetches their private
    voice line (`myVoiceLine`) and party ticket (`myPartyTicket`) through AppSync. Polly generated
    the clip and cached it in S3 in account D.
-10. **Join the party.** Players connect to the GameLift session and play the unwrap minigame.
-11. **Results.** The party server saves badges and scores to the leaderboard.
+10. **Join the party.** Players connect to the party's WebSocket API and play the unwrap minigame.
+11. **Results.** When the round timer fires, the party saves badges and scores to the leaderboard.
 
 Extras: the Gift-ideas API (Bedrock) can be called any time from the wishlist screen.
 Game events stream to Firehose for analysis in Athena.
@@ -60,7 +60,7 @@ Game events stream to Firehose for analysis in Athena.
                  ▼                     ▼                           ▼
         ┌──────────────┐     ┌─────────────────────┐  IAM  ┌──────────────────┐
         │ Account B    │     │ Account A (host)    │──────▶│ Account C        │
-        │ S3+CloudFront│     │ Cognito, AppSync,   │       │ GameLift, Party  │
+        │ S3+CloudFront│     │ Cognito, AppSync,   │       │ WebSocket party, │
         │ WebGL build  │     │ Lambda, DynamoDB,   │       │ API, leaderboard │
         └──────────────┘     │ Step Functions, SNS,│  IAM  ├──────────────────┤
                              │ Firehose, Athena    │──────▶│ Account D        │

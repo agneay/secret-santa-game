@@ -1,31 +1,36 @@
 # Prasanna: live reveal party
 
-**AWS account:** C · **Folder:** `party/` · **Pairs with:** Chetan (Unity realtime module), Deeraj (reveal workflow)
+**AWS project:** C · **Folder:** `party/` · **Pairs with:** Chetan (Unity realtime module), Deeraj (reveal workflow)
+
+The party runs on serverless WebSockets, not GameLift. GameLift isn't offered in the new AWS
+experience and doesn't run in WebGL. Read [Party architecture](../party-architecture.md) first.
 
 ## You own
 
-- The GameLift Realtime server script and the unwrap minigame rules (server-authoritative)
-- The GameLift fleet: the smallest Linux instance, scaled to 0 when idle
-- The Party API: `POST /party` creates a game session plus a player session for each player;
-  `GET /leaderboard` reads the leaderboard. Both are Lambda function URLs with `AWS_IAM` auth.
-- The resource policy that lets account A's reveal-workflow role call them
-- The leaderboard table (DynamoDB) in account C
-- A Unity package that joins a session and syncs the minigame, built with Chetan
-- The fallback: a turn-based party over AppSync, if GameLift is blocked or too slow to learn
+- The party's **API Gateway WebSocket API**: `$connect` (with a token authorizer),
+  `$disconnect`, `start` and `tap` routes, each a Lambda
+- The **unwrap minigame rules**, server-authoritative: the server keeps the clock and the score
+- The **round timer**: a Step Functions state machine that waits until the round ends, then finalizes it
+- The **Party API**: `POST /party` creates a party and one join token per player;
+  `GET /leaderboard` reads results. Both are Lambda function URLs with `AWS_IAM` auth.
+- The resource policy that lets project A's reveal-workflow role call them
+- The party table and the leaderboard table (DynamoDB, on-demand, with TTL)
+- A Unity package that joins a party and syncs the minigame, built with Chetan
 
 ## Tasks by phase
 
 | Phase | Tasks | Done when |
 | --- | --- | --- |
-| Days 1–2 | Check that GameLift works on your account (free plan) and in the Region; a hello-world Realtime script | A test client connects to a session and gets a message |
-| Week 1 | Party API returns a real session; resource policy for account A | Deeraj's workflow, or a curl with SigV4 from account A, gets `{ip, port, playerSessionIds}` |
-| Week 2 | Unwrap minigame on the server, results written to the leaderboard, Unity package | Three editors play a round together |
-| Week 3 | Fleet scaling, a dry-run demo session, teardown script | The fleet sits at 0 instances when nobody is playing |
+| Day 1 | Record your Region in the contracts; `cdk bootstrap` project C | Region recorded, bootstrap succeeds |
+| Days 2–3 | WebSocket API with the token authorizer and an echo route; party table | A test script connects with a token and gets an echo; a bad token is refused |
+| Week 1 | Party API and resource policy for project A | A SigV4 call from project A returns an `endpoint` and tokens; an unsigned call gets 403 |
+| Week 2 | `start`, `tap`, round timer, finalize, leaderboard; Unity package with Chetan | Three browsers play a round and the leaderboard shows the results |
+| Week 3 | Throttling, alarms, 12-player load test, demo dry run | 12 simulated players finish a round with no errors |
 
-## Cost rule
+## Cost
 
-A GameLift instance costs about $0.09–0.11 an hour, or about $65 a month if it's left on.
-Scale to 0, or delete the fleet, after every test session. Set Budgets alerts at $10, $25 and $50.
+No servers, so nothing to scale down. One 12-player round costs well under a cent, and the whole
+hackathon should stay under $1. Set Budgets alerts at $10, $25 and $50 anyway.
 
 ---
 
@@ -34,75 +39,67 @@ Scale to 0, or delete the fleet, after every test session. Set Budgets alerts at
 ```
 You are helping me build the live "reveal party" for a hackathon project: "Secret Santa: The Game",
 a multiplayer Unity game on AWS. Read README.md and everything in docs/ before doing anything,
-especially docs/architecture.md, docs/integration-contracts.md (section 2, Party API) and
+especially docs/party-architecture.md, docs/integration-contracts.md (sections 1, 2 and 5) and
 docs/people/prasanna-party.md.
 
-My role: I own party/ and AWS account C. The party uses Amazon GameLift Servers (Realtime).
-Teammates: Agneay (backend/, account A, the host), Chetan (unity/), Deeraj (ai/ and the
-reveal workflow in backend/reveal/, which calls my Party API). Don't edit their folders.
+My role: I own party/ and AWS project C. The party is an API Gateway WebSocket API with Lambda
+route handlers, a Step Functions round timer and DynamoDB. No GameLift, no game servers.
+Teammates: Agneay (backend/, project A, the host), Chetan (unity/), Deeraj (ai/ and the
+reveal workflow, which calls my Party API). Don't edit their folders.
 
 Constraints:
-- Region <REGION>. All resources come from code in party/. Tag them project=secret-santa, owner=prasanna.
-- I have $100 of free-tier credit, and GameLift bills per instance-hour. Always choose the cheapest
-  Linux instance, minimum capacity 0, and remind me to scale down after tests. Warn me before
-  any step that starts an instance.
-- My account may be on the AWS free plan. First, tell me how to check whether GameLift is
-  available to me. If it isn't, help me plan the fallback: a turn-based party over AppSync.
-- The Party API must match docs/integration-contracts.md exactly. Auth is AWS_IAM on Lambda
-  function URLs, and only account A's role (<ACCOUNT_A_ROLE_ARN>) may call them.
-- Never commit secrets.
+- Region <REGION> only (my project's selected Region). All resources come from CDK in
+  TypeScript in party/. Tag them project=secret-santa, owner=prasanna.
+- Follow docs/party-architecture.md exactly: protocol, data model, security rules.
+- The Party API must match docs/integration-contracts.md section 2. Auth is AWS_IAM on Lambda
+  function URLs, and only project A's role (<ACCOUNT_A_ROLE_ARN>) may call them.
+- Never commit secrets. Never log join tokens or the WebSocket query string.
 
-First, explain how GameLift Realtime works (script, fleet, game session, player session) in
-under 200 words, then propose the folder structure and the order of work. Don't write code
-until I approve.
+First, explain in under 200 words how API Gateway WebSocket APIs work (routes, connection IDs,
+the @connections callback API, authorizers), then propose the folder structure and the order
+of work. Don't write code until I approve.
 ```
 
-## Prompt 1: hello-world Realtime session (days 1–2)
+## Prompt 1: WebSocket skeleton (days 2–3)
 
 ```
-Write a minimal GameLift Realtime server script that accepts players, echoes a "hello <player>"
-message to everyone, and ends the session when everyone leaves. Then give me the exact steps
-(as IaC in party/ where possible) to upload the script, create the smallest fleet with
-min 0 / max 1 instances, and create a test game session. Include the commands to scale back to 0.
-Done when: a test client joins and gets the hello message, and the fleet is back at 0 afterwards.
+Build the WebSocket API skeleton in party/ with CDK: a "prod" stage, $connect with a Lambda
+REQUEST authorizer that reads the party and token query parameters and checks a SHA-256 hash in
+the party table, $disconnect, and an "echo" route that replies through @connections. Access logs
+must not include the query string. Add a seed script that creates a test party with two tokens,
+and a Node test client that connects and sends an echo.
+Done when: a valid token connects and gets its echo, and a wrong token is refused at connect.
 ```
 
 ## Prompt 2: Party API (week 1)
 
 ```
 Implement POST /party and GET /leaderboard as Lambda function URLs with AWS_IAM auth, matching
-docs/integration-contracts.md, section 2. POST /party: create a game session for up to 12
-players (or reuse an active one for the same groupId), create a player session for each
-playerId, and return {gameSessionId, ip, port, playerSessionIds}. Add a resource-based policy
-that allows only <ACCOUNT_A_ROLE_ARN>. Include a SigV4 test script I can run from account A.
-Done when: the test script gets a valid response, and an unsigned request gets 403.
+docs/integration-contracts.md section 2. POST /party creates a party for up to 12 players, or
+returns the open one for the same groupId; it makes one 128-bit token per player, stores only
+hashes, and returns {gameSessionId, endpoint, expiresAt, playerSessionIds}. Add a resource-based
+policy that allows only <ACCOUNT_A_ROLE_ARN> (both lambda:InvokeFunctionUrl and
+lambda:InvokeFunction). Include a SigV4 test script that signs for my Region.
+Done when: the signed call works from project A, a repeat call returns the same party, and an
+unsigned request gets 403.
 ```
 
 ## Prompt 3: unwrap minigame and leaderboard (week 2)
 
 ```
-Design and implement a 60-second "unwrap" minigame on the Realtime server. The server is the
-authority: clients send taps or swipes, the server keeps score, broadcasts progress every
-200 ms and announces the winner. Then write results to the DynamoDB leaderboard (groupId,
-userId, score, badges). With Chetan, build a Unity package that connects with the
-playerSessionId, sends inputs and renders the updates on Android and WebGL. Check that the
-Realtime client library works on WebGL, and tell me the workaround if it doesn't.
-Done when: three editors play a round and the leaderboard shows the results.
+Implement the start and tap routes, the Step Functions round timer and the finalize step from
+docs/party-architecture.md: 5-second countdown, 60-second round, taps capped at 6 per message,
+seq replay check, progress broadcast at most every 250 ms, results to the leaderboard with badges.
+Write unit tests for the scoring rules. Then, with Chetan, build a Unity package that connects
+using the ticket from myPartyTicket, batches taps every 250 ms and renders the server's progress,
+on both WebGL and Android.
+Done when: three browsers play a round and GET /leaderboard shows the results.
 ```
 
-## Prompt 4: fallback without GameLift (only if needed)
+## Prompt 4: demo readiness (week 3)
 
 ```
-GameLift isn't workable for us (<REASON>). Design the same unwrap minigame as a turn-based
-party over AppSync subscriptions in account A: no game servers, rounds of 10 seconds, with the
-score kept by a Lambda. Keep the same Party API shape where you can, so Chetan's code barely
-changes. List what Agneay must add to the schema.
-```
-
-## Prompt 5: demo readiness (week 3)
-
-```
-Write a teardown script and a pre-demo script: one scales the fleet to 1 instance 15 minutes
-before the demo, the other scales it back to 0 afterwards. Add a CloudWatch alarm that warns
-me if an instance runs for more than 3 hours. Give me the expected cost of a 2-hour demo.
+Add stage throttling on the tap route, a message size check, CloudWatch alarms for Lambda errors
+and authorizer denials, and a load-test script that simulates 12 players for one full round.
+Give me the measured message counts and the expected cost of a 2-hour demo.
 ```

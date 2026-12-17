@@ -7,7 +7,7 @@ and prompts to paste into Claude (Claude Code works best, run from the repo root
 | --- | --- |
 | Agneay B Nair: core backend, integration lead | [agneay-backend.md](agneay-backend.md) |
 | Chetan Kumar G: Unity client and delivery | [chetan-unity.md](chetan-unity.md) |
-| Prasanna: live reveal party (GameLift) | [prasanna-party.md](prasanna-party.md) |
+| Prasanna: live reveal party (serverless WebSockets) | [prasanna-party.md](prasanna-party.md) |
 | Deeraj: AI touches and reveal night | [deeraj-ai-reveal.md](deeraj-ai-reveal.md) |
 
 ## How to use the prompts
