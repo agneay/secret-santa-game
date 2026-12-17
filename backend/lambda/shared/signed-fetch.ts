@@ -1,24 +1,34 @@
 /**
  * Calls a Lambda function URL in another account (AuthType AWS_IAM), signed with SigV4
  * using this Lambda's own role. No API keys or shared secrets.
+ *
+ * Each project in the new AWS experience has its own Region, so account D's function URLs
+ * may live in a different Region from ours. SigV4 must be signed for the Region of the
+ * function URL, not this Lambda's Region, so we read it from the URL's hostname.
  */
 import { Sha256 } from '@aws-crypto/sha256-js';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import { SignatureV4 } from '@smithy/signature-v4';
 import { GameError } from './data';
+import { regionFromFunctionUrl } from './function-url';
 
-const signer = new SignatureV4({
-  service: 'lambda',
-  region: process.env.AWS_REGION ?? 'us-east-1',
-  credentials: defaultProvider(),
-  sha256: Sha256,
-});
+const credentials = defaultProvider();
+const signers = new Map<string, SignatureV4>();
+
+function signerFor(region: string): SignatureV4 {
+  let signer = signers.get(region);
+  if (!signer) {
+    signer = new SignatureV4({ service: 'lambda', region, credentials, sha256: Sha256 });
+    signers.set(region, signer);
+  }
+  return signer;
+}
 
 export async function signedPostJson<T>(url: string, body: unknown, timeoutMs = 8000): Promise<T> {
   const target = new URL(url);
   const payload = JSON.stringify(body);
 
-  const signed = await signer.sign({
+  const signed = await signerFor(regionFromFunctionUrl(target.hostname)).sign({
     method: 'POST',
     protocol: target.protocol,
     hostname: target.hostname,
