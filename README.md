@@ -56,6 +56,7 @@ secret-santa-game/
 | [Timeline](docs/timeline.md) | Phases, owners and gates |
 | [Risks and fallbacks](docs/risks.md) | What could go wrong and the plan B for each |
 | [Development workflow](docs/dev-workflow.md) | Branches, pull requests, sandboxes, secrets |
+| [Per-person briefs and Claude prompts](docs/people/) | Each teammate's tasks by phase, plus prompts to paste into Claude |
 
 ## Ground rules
 
