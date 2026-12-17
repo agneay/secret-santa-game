@@ -84,8 +84,8 @@ Done when: two editors on different accounts see each other join a group within 
 
 ```
 Build the draw-status screen (organiser sees "Run draw"; everyone else sees the status) and the
-reveal scene: myAssignment, plus playing the voice-line URL that arrives through AppSync on reveal
-night. Then the party scene: it receives {ip, port, playerSessionId} and hands them to
+reveal scene: when onGroupUpdated shows status REVEALED, call myAssignment and myVoiceLine and
+play the clip. Then the party scene: it calls myPartyTicket for {ip, port, playerSessionId} and hands them to
 Prasanna's realtime module (party/unity-package or <PATH>). Until that module is ready, use a
 mock that fakes three other players.
 Done when: the whole flow from sign-in to party runs on mocks.

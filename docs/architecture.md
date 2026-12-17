@@ -44,7 +44,8 @@ Unity has no official AWS icon, so the diagram draws it as a generic client.
 7. **Open the party.** The workflow calls the Party API (account C), which creates a GameLift Realtime session.
 8. **Push.** The workflow sends an SNS push notification inviting everyone.
 9. **Open the game.** Players open the game from the notification. Each one fetches their private
-   voice line, which Polly generated and cached in S3 in account D.
+   voice line (`myVoiceLine`) and party ticket (`myPartyTicket`) through AppSync. Polly generated
+   the clip and cached it in S3 in account D.
 10. **Join the party.** Players connect to the GameLift session and play the unwrap minigame.
 11. **Results.** The party server saves badges and scores to the leaderboard.
 
