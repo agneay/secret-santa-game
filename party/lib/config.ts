@@ -6,23 +6,42 @@ export type Stage = 'sandbox' | 'demo';
 
 const REGION_RE = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
 const ACCOUNT_RE = /^\d{12}$/;
+const ROLE_ARN_RE = /^arn:aws[a-z-]*:iam::\d{12}:role\/.+$/;
 
 export interface PartyStageConfig {
   stage: Stage;
   isDemo: boolean;
   region: string;
   account?: string;
+  mock: boolean;
+  callerAccountId?: string;
+  callerRoleArns: string[];
+  leaderboardCallerRoleArns: string[];
   stackPrefix: string;
   removalPolicy: RemovalPolicy;
   deletionProtection: boolean;
   logRetention: RetentionDays;
 }
 
+function parseRoleArnList(raw: string, keyName: string): string[] {
+  if (!raw) return [];
+  const arns = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const arn of arns) {
+    if (!ROLE_ARN_RE.test(arn)) {
+      throw new Error(`Invalid IAM role ARN "${arn}" in ${keyName}. Expected arn:aws:iam::<12-digit-account>:role/<name>.`);
+    }
+  }
+  return arns;
+}
+
 /**
  * Reads and validates CDK stage configuration.
  * Account C's fixed project region is not yet confirmed in docs/integration-contracts.md,
  * so callers must supply `-c region=<aws-region>` (or `CDK_DEFAULT_REGION`) explicitly.
- * Never defaults silently to `us-east-1`.
+ * Never defaults silently to `us-east-1` and never invents cross-account role ARNs.
  */
 export function readStageConfig(scope: Construct): PartyStageConfig {
   const get = (key: string): string => String(scope.node.tryGetContext(key) ?? '').trim();
@@ -48,12 +67,25 @@ export function readStageConfig(scope: Construct): PartyStageConfig {
     throw new Error(`Invalid AWS account ID "${rawAccount}". Expected a 12-digit numeric AWS account ID.`);
   }
 
+  const callerAccountId = get('callerAccountId');
+  if (callerAccountId && !ACCOUNT_RE.test(callerAccountId)) {
+    throw new Error(`Invalid callerAccountId "${callerAccountId}". Expected a 12-digit numeric AWS account ID.`);
+  }
+
+  const callerRoleArns = parseRoleArnList(get('callerRoleArns'), 'callerRoleArns');
+  const explicitLeaderboardRoles = parseRoleArnList(get('leaderboardCallerRoleArns'), 'leaderboardCallerRoleArns');
+  const leaderboardCallerRoleArns = explicitLeaderboardRoles.length ? explicitLeaderboardRoles : callerRoleArns;
+
   const isDemo = stage === 'demo';
   return {
     stage,
     isDemo,
     region,
     account: rawAccount || undefined,
+    mock: get('mock') === 'true',
+    callerAccountId: callerAccountId || undefined,
+    callerRoleArns,
+    leaderboardCallerRoleArns,
     stackPrefix: `SecretSanta-${stage}-Party`,
     removalPolicy: isDemo ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     deletionProtection: isDemo,

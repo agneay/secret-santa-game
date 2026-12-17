@@ -2,22 +2,48 @@ import { CfnOutput, Stack, StackProps } from 'aws-cdk-lib';
 import { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { Construct } from 'constructs';
 import { PartyStageConfig } from './config';
+import { PartyHttpApi } from './constructs/party-api';
+import { PartyRoundTimer } from './constructs/round-timer';
 import { PartyWebSocketApi } from './constructs/websocket-api';
 
 export interface PartyRealtimeStackProps extends StackProps {
   config: PartyStageConfig;
   partyStateTable: ITable;
+  leaderboardTable: ITable;
 }
 
 export class PartyRealtimeStack extends Stack {
   readonly webSocketApi: PartyWebSocketApi;
+  readonly roundTimer: PartyRoundTimer;
+  readonly httpApi: PartyHttpApi;
 
   constructor(scope: Construct, id: string, props: PartyRealtimeStackProps) {
     super(scope, id, props);
+    const { config, partyStateTable, leaderboardTable } = props;
 
     this.webSocketApi = new PartyWebSocketApi(this, 'PartyWebSocket', {
-      config: props.config,
-      partyStateTable: props.partyStateTable,
+      config,
+      partyStateTable,
+    });
+
+    this.roundTimer = new PartyRoundTimer(this, 'RoundTimer', {
+      config,
+      partyStateTable,
+      leaderboardTable,
+      stage: this.webSocketApi.stage,
+    });
+
+    this.roundTimer.stateMachine.grantStartExecution(this.webSocketApi.startFn);
+    this.webSocketApi.startFn.addEnvironment(
+      'ROUND_TIMER_STATE_MACHINE_ARN',
+      this.roundTimer.stateMachine.stateMachineArn,
+    );
+
+    this.httpApi = new PartyHttpApi(this, 'PartyHttpApi', {
+      config,
+      partyStateTable,
+      leaderboardTable,
+      wsEndpoint: this.webSocketApi.stage.url,
     });
 
     new CfnOutput(this, 'WebSocketUrl', {
@@ -31,6 +57,34 @@ export class PartyRealtimeStack extends Stack {
     new CfnOutput(this, 'WebSocketApiId', {
       value: this.webSocketApi.api.apiId,
       description: 'API Gateway WebSocket API identifier',
+    });
+    new CfnOutput(this, 'CreatePartyUrl', {
+      value: this.httpApi.createPartyUrl.url,
+      description: 'AWS_IAM Function URL for POST /party (Account A reveal workflow)',
+    });
+    new CfnOutput(this, 'LeaderboardUrl', {
+      value: this.httpApi.leaderboardUrl.url,
+      description: 'AWS_IAM Function URL for GET /leaderboard?groupId=...',
+    });
+    new CfnOutput(this, 'RoundTimerStateMachineArn', {
+      value: this.roundTimer.stateMachine.stateMachineArn,
+      description: 'Step Functions Standard state machine ARN for the 60-second round timer',
+    });
+    new CfnOutput(this, 'PartyAccountId', {
+      value: this.account,
+      description: 'AWS Account C ID',
+    });
+    new CfnOutput(this, 'AllowedPartyCallers', {
+      value: this.httpApi.allowedPartyCallers,
+      description: 'Cross-account principals allowed to call POST /party',
+    });
+    new CfnOutput(this, 'AllowedLeaderboardCallers', {
+      value: this.httpApi.allowedLeaderboardCallers,
+      description: 'Cross-account principals allowed to call GET /leaderboard',
+    });
+    new CfnOutput(this, 'PartyMode', {
+      value: config.mock ? 'mock' : 'live',
+      description: 'Whether Party API uses mock responses or DynamoDB',
     });
   }
 }

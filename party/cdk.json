@@ -4,6 +4,10 @@
     "stage": "sandbox",
     "region": "",
     "account": "",
+    "mock": "false",
+    "callerAccountId": "",
+    "callerRoleArns": "",
+    "leaderboardCallerRoleArns": "",
     "@aws-cdk/core:defaultCrossStackReferences": "weak"
   }
 }

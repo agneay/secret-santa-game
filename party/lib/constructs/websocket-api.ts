@@ -29,6 +29,8 @@ export class PartyWebSocketApi extends Construct {
   readonly connectFn: NodejsFunction;
   readonly disconnectFn: NodejsFunction;
   readonly echoFn: NodejsFunction;
+  readonly startFn: NodejsFunction;
+  readonly tapFn: NodejsFunction;
 
   constructor(scope: Construct, id: string, props: PartyWebSocketApiProps) {
     super(scope, id);
@@ -55,19 +57,42 @@ export class PartyWebSocketApi extends Construct {
     this.connectFn = makeLambda('ConnectFn', path.join('websocket', 'connect.ts'));
     this.disconnectFn = makeLambda('DisconnectFn', path.join('websocket', 'disconnect.ts'));
     this.echoFn = makeLambda('EchoFn', path.join('websocket', 'echo.ts'));
+    this.startFn = makeLambda('StartFn', path.join('websocket', 'start.ts'));
+    this.tapFn = makeLambda('TapFn', path.join('websocket', 'tap.ts'));
 
     // Least-privilege DynamoDB permissions per handler (no Scan, BatchWrite, or Stream actions).
     partyStateTable.grant(this.authorizerFn, 'dynamodb:GetItem', 'dynamodb:Query');
     partyStateTable.grant(
       this.connectFn,
       'dynamodb:GetItem',
+      'dynamodb:Query',
       'dynamodb:PutItem',
       'dynamodb:UpdateItem',
       'dynamodb:DeleteItem',
       'dynamodb:ConditionCheckItem',
     );
-    partyStateTable.grant(this.disconnectFn, 'dynamodb:GetItem', 'dynamodb:DeleteItem', 'dynamodb:UpdateItem');
+    partyStateTable.grant(
+      this.disconnectFn,
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:DeleteItem',
+      'dynamodb:UpdateItem',
+    );
     partyStateTable.grant(this.echoFn, 'dynamodb:GetItem', 'dynamodb:DeleteItem', 'dynamodb:UpdateItem');
+    partyStateTable.grant(
+      this.startFn,
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+      'dynamodb:DeleteItem',
+    );
+    partyStateTable.grant(
+      this.tapFn,
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+      'dynamodb:DeleteItem',
+    );
 
     const authorizer = new WebSocketLambdaAuthorizer('ConnectAuthorizer', this.authorizerFn, {
       identitySource: ['route.request.querystring.party', 'route.request.querystring.token'],
@@ -75,7 +100,7 @@ export class PartyWebSocketApi extends Construct {
 
     this.api = new WebSocketApi(this, 'Api', {
       apiName: `${config.stackPrefix}-WebSocket`,
-      description: 'Secret Santa serverless live party WebSocket API (Milestone 1 foundation)',
+      description: 'Secret Santa serverless live party WebSocket API',
       routeSelectionExpression: '$request.body.action',
       connectRouteOptions: {
         integration: new WebSocketLambdaIntegration('ConnectIntegration', this.connectFn),
@@ -88,6 +113,12 @@ export class PartyWebSocketApi extends Construct {
 
     this.api.addRoute('echo', {
       integration: new WebSocketLambdaIntegration('EchoIntegration', this.echoFn),
+    });
+    this.api.addRoute('start', {
+      integration: new WebSocketLambdaIntegration('StartIntegration', this.startFn),
+    });
+    this.api.addRoute('tap', {
+      integration: new WebSocketLambdaIntegration('TapIntegration', this.tapFn),
     });
 
     const accessLogGroup = new LogGroup(this, 'AccessLogs', {
@@ -116,6 +147,10 @@ export class PartyWebSocketApi extends Construct {
       },
     });
 
+    this.stage.grantManagementApiAccess(this.connectFn);
+    this.stage.grantManagementApiAccess(this.disconnectFn);
     this.stage.grantManagementApiAccess(this.echoFn);
+    this.stage.grantManagementApiAccess(this.startFn);
+    this.stage.grantManagementApiAccess(this.tapFn);
   }
 }
