@@ -525,7 +525,7 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
         isBase64Encoded: false,
         body: JSON.stringify({ groupId: 'g-e2e', playerIds: ['u-1', 'u-2', 'u-3'] }),
         requestContext: {
-          accountId: '670163018229',
+          accountId: '123456789012',
           apiId: 'fn1',
           domainName: 'fn1.lambda-url.ap-south-1.on.aws',
           domainPrefix: 'fn1',
@@ -552,7 +552,7 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
     const auth1 = await authorizeConnect(
       {
         type: 'REQUEST',
-        methodArn: 'arn:aws:execute-api:ap-south-1:670163018229:ws123/prod/$connect',
+        methodArn: 'arn:aws:execute-api:ap-south-1:123456789012:ws123/prod/$connect',
         resource: '$connect',
         path: '$connect',
         httpMethod: 'GET',
@@ -571,7 +571,7 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
     const auth2 = await authorizeConnect(
       {
         type: 'REQUEST',
-        methodArn: 'arn:aws:execute-api:ap-south-1:670163018229:ws123/prod/$connect',
+        methodArn: 'arn:aws:execute-api:ap-south-1:123456789012:ws123/prod/$connect',
         resource: '$connect',
         path: '$connect',
         httpMethod: 'GET',
@@ -611,7 +611,7 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
       now: () => new Date(BASE_MS + 3000),
       startTimer: async (input) => {
         timerInput = { gameSessionId: input.gameSessionId, endsAt: input.endsAt };
-        return 'arn:aws:states:ap-south-1:670163018229:execution:timer:e2e';
+        return 'arn:aws:states:ap-south-1:123456789012:execution:timer:e2e';
       },
     });
     expect(startRes).toEqual({ statusCode: 200 });
@@ -701,7 +701,7 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
         queryStringParameters: { groupId: 'g-e2e' },
         isBase64Encoded: false,
         requestContext: {
-          accountId: '670163018229',
+          accountId: '123456789012',
           apiId: 'fn2',
           domainName: 'fn2.lambda-url.ap-south-1.on.aws',
           domainPrefix: 'fn2',

@@ -39,7 +39,7 @@ describe('readStageConfig', () => {
       context: {
         stage: 'demo',
         region: 'us-east-1',
-        account: '670163018229',
+        account: '123456789012',
         mock: 'true',
         callerRoleArns: roleA,
         leaderboardCallerRoleArns: roleB,
@@ -50,7 +50,7 @@ describe('readStageConfig', () => {
       stage: 'demo',
       isDemo: true,
       region: 'us-east-1',
-      account: '670163018229',
+      account: '123456789012',
       mock: true,
       callerRoleArns: [roleA],
       leaderboardCallerRoleArns: [roleB],

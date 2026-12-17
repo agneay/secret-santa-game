@@ -26,7 +26,7 @@ function urlEvent(
     isBase64Encoded: false,
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     requestContext: {
-      accountId: '670163018229',
+      accountId: '123456789012',
       apiId: 'fn123',
       domainName: 'fn123.lambda-url.ap-south-1.on.aws',
       domainPrefix: 'fn123',
