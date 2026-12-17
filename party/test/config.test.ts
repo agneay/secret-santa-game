@@ -22,6 +22,10 @@ describe('readStageConfig', () => {
       isDemo: false,
       region: 'ap-south-1',
       account: undefined,
+      mock: false,
+      callerAccountId: undefined,
+      callerRoleArns: [],
+      leaderboardCallerRoleArns: [],
       stackPrefix: 'SecretSanta-sandbox-Party',
       removalPolicy: RemovalPolicy.DESTROY,
       deletionProtection: false,
@@ -29,14 +33,29 @@ describe('readStageConfig', () => {
     });
   });
 
-  it('parses a valid demo configuration with account ID', () => {
-    const app = new App({ context: { stage: 'demo', region: 'us-east-1', account: '670163018229' } });
+  it('parses a valid demo configuration with account ID and cross-account role ARNs', () => {
+    const roleA = 'arn:aws:iam::111122223333:role/RevealWorkflowRole';
+    const roleB = 'arn:aws:iam::444455556666:role/AppSyncLeaderboardRole';
+    const app = new App({
+      context: {
+        stage: 'demo',
+        region: 'us-east-1',
+        account: '670163018229',
+        mock: 'true',
+        callerRoleArns: roleA,
+        leaderboardCallerRoleArns: roleB,
+      },
+    });
     const cfg = readStageConfig(app);
     expect(cfg).toEqual({
       stage: 'demo',
       isDemo: true,
       region: 'us-east-1',
       account: '670163018229',
+      mock: true,
+      callerAccountId: undefined,
+      callerRoleArns: [roleA],
+      leaderboardCallerRoleArns: [roleB],
       stackPrefix: 'SecretSanta-demo-Party',
       removalPolicy: RemovalPolicy.RETAIN,
       deletionProtection: true,
@@ -55,10 +74,16 @@ describe('readStageConfig', () => {
     expect(() => readStageConfig(app)).toThrow(/Invalid stage "prod"/);
   });
 
-  it('rejects invalid region and invalid account formats', () => {
+  it('rejects invalid region, account, and callerRoleArn formats', () => {
     expect(() => readStageConfig(new App({ context: { region: 'invalid-region' } }))).toThrow(/Invalid AWS region/);
     expect(() => readStageConfig(new App({ context: { region: 'ap-south-1', account: '12345' } }))).toThrow(
       /Invalid AWS account ID/,
     );
+    expect(() => readStageConfig(new App({ context: { region: 'ap-south-1', callerAccountId: 'bad' } }))).toThrow(
+      /Invalid callerAccountId/,
+    );
+    expect(() =>
+      readStageConfig(new App({ context: { region: 'ap-south-1', callerRoleArns: 'not-an-arn' } })),
+    ).toThrow(/Invalid IAM role ARN/);
   });
 });
