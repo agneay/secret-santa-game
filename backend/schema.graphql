@@ -41,10 +41,9 @@ type Assignment { groupId: ID!, giverId: ID!, receiverId: ID!, receiverName: Str
 type PartyTicket {
   groupId: ID!
   userId: ID!
-  gameSessionId: String!
-  ip: String!
-  port: Int!
-  playerSessionId: String!
+  gameSessionId: String!   # the party ID
+  endpoint: String!        # wss:// URL of the party's WebSocket API (project C)
+  playerSessionId: String! # this player's join token
 }
 
 # A fresh presigned link to the player's own "You drew …" clip. Owner-only.
@@ -85,7 +84,6 @@ input PairInput { a: ID!, b: ID! }
 input PartyTicketInput {
   userId: ID!
   gameSessionId: String!
-  ip: String!
-  port: Int!
+  endpoint: String!
   playerSessionId: String!
 }
