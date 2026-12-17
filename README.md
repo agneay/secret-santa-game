@@ -27,7 +27,7 @@ assignment in a minigame and hears Santa announce who they drew.
 | --- | --- | --- | --- |
 | Agneay B Nair | Core backend, integration lead | A (host) | [`backend/`](backend/) |
 | Chetan Kumar G | Unity client and game delivery | B | [`unity/`](unity/) |
-| Prasanna | Live reveal party (GameLift) | C | [`party/`](party/) |
+| Prasanna | Live reveal party (serverless WebSockets) | C | [`party/`](party/) |
 | Deeraj | AI touches and reveal-night workflow | D | [`ai/`](ai/), plus `backend/reveal/` |
 
 Each person has their own AWS account with $100 of free-tier credit. Credits can't be
@@ -41,7 +41,7 @@ secret-santa-game/
 ├── backend/   AppSync API, Cognito, DynamoDB, draw and repair Lambdas, telemetry (account A)
 │   └── reveal/  Reveal-night Step Functions workflow, schedules, SNS push (Deeraj, deployed to A)
 ├── unity/     Unity project: client, scenes, Addressables, WebGL build (Chetan)
-├── party/     GameLift Realtime server script, Party API, leaderboard (account C)
+├── party/     WebSocket party, Party API, leaderboard (account C)
 ├── ai/        Gift-ideas (Bedrock) and voice-line (Polly) APIs (account D)
 └── docs/      Plan, architecture, contracts, budget, timeline, workflow
 ```
@@ -53,6 +53,7 @@ secret-santa-game/
 | [Architecture](docs/architecture.md) | Every AWS service, what it does and the numbered game flow |
 | [Team and ownership](docs/team-and-ownership.md) | Who builds what, and what each person hands over |
 | [Integration contracts](docs/integration-contracts.md) | GraphQL schema, Party API, AI API, event format, cross-account auth |
+| [Party architecture](docs/party-architecture.md) | The reveal party on serverless WebSockets: design, protocol, security, cost |
 | [AWS accounts and budget](docs/aws-accounts-and-budget.md) | How the four accounts fit together, cost estimates, guardrails |
 | [Timeline](docs/timeline.md) | Phases, owners and gates |
 | [Risks and fallbacks](docs/risks.md) | What could go wrong and the plan B for each |
@@ -67,4 +68,5 @@ secret-santa-game/
    console clicks. That way any slice can be redeployed into another account.
 3. **No secrets in Git.** No access keys, tokens or `.env` files, ever.
 4. **Budget alarms on day 1.** Every account gets AWS Budgets alerts at $10, $25 and $50.
-5. **GameLift goes to zero.** Scale the fleet down or delete it after every test session.
+5. **Nothing runs while idle.** No game servers: the party uses serverless WebSockets
+   ([design](docs/party-architecture.md)), so there's no fleet to remember to scale down.
