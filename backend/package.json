@@ -1,0 +1,33 @@
+{
+  "name": "secret-santa-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Core backend for Secret Santa: The Game (AWS account A)",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run",
+    "synth": "cdk synth --strict",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy --all",
+    "destroy": "cdk destroy --all"
+  },
+  "dependencies": {
+    "@aws-crypto/sha256-js": "^6.0.1",
+    "@smithy/signature-v4": "^5.7.6",
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@aws-appsync/utils": "^2.0.0",
+    "@aws-sdk/client-dynamodb": "^3.1192.0",
+    "@aws-sdk/credential-provider-node": "^3.973.1",
+    "@aws-sdk/lib-dynamodb": "^3.1192.0",
+    "@types/aws-lambda": "^8.10.0",
+    "@types/node": "^22.0.0",
+    "aws-cdk": "^2.1151.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
