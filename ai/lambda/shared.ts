@@ -50,7 +50,35 @@ export const sha256 = (s: string): string => createHash('sha256').update(s).dige
 export const ideasCacheKey = (r: IdeasRequest): string =>
   `ideas/${sha256(JSON.stringify([[...r.wishlist].map((i) => i.toLowerCase()).sort(), r.budget, r.currency]))}.json`;
 
-export const voiceKey = (r: VoiceRequest): string => `voice/${r.groupId}/${r.playerId}/${sha256(r.text).slice(0, 32)}.mp3`;
+/**
+ * Bump when the way clips sound changes, so cached clips in the old style aren't reused.
+ * Old ones simply expire with the bucket's 30-day rule.
+ */
+export const VOICE_STYLE = 'santa1';
+
+export const voiceKey = (r: VoiceRequest): string =>
+  `voice/${r.groupId}/${r.playerId}/${VOICE_STYLE}-${sha256(r.text).slice(0, 32)}.mp3`;
+
+const escapeXml = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+
+/**
+ * SSML that makes Polly's standard voice sound more like Santa: a slow, deep, loud "Ho ho ho!",
+ * a beat, then "You drew …" with a dramatic pause and emphasis on the name.
+ * Text that isn't the usual line gets the deep, slow voice only. Player names are XML-escaped.
+ */
+export function santaSsml(text: string): string {
+  const m = /^\s*(ho[\s,]*ho[\s,]*ho)\s*!*\s*you drew\s+(.+?)\s*!*\s*$/i.exec(text);
+  if (!m) return `<speak><prosody rate="90%" pitch="-10%">${escapeXml(text)}</prosody></speak>`;
+  return (
+    '<speak>' +
+    '<prosody rate="80%" pitch="-15%" volume="x-loud">Ho! <break time="120ms"/>Ho! <break time="120ms"/>Ho!</prosody>' +
+    '<break time="450ms"/>' +
+    '<prosody rate="90%" pitch="-10%">You drew<break time="600ms"/>' +
+    `<emphasis level="strong">${escapeXml(m[2])}</emphasis>!</prosody>` +
+    '</speak>'
+  );
+}
 
 export function ideasPrompt(r: IdeasRequest): { system: string; user: string } {
   return {
