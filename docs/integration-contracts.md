@@ -111,14 +111,19 @@ before the player opens it. Polly runs only once per player because the clip is 
 
 ## 2. Party API — owner: Prasanna · used by: reveal workflow, Unity
 
-Lambda function URLs in account C, `AWS_IAM` auth. The party itself runs on an API Gateway
-WebSocket API, not GameLift; see [Party architecture](party-architecture.md).
+Account C owns the **Live Reveal Party** (`party/`) in AWS Region **`ap-south-1` (Asia Pacific – Mumbai)**. The party runs on Amazon API Gateway WebSocket API + AWS Lambda + DynamoDB + Step Functions Standard (not GameLift); see [Party architecture](party-architecture.md) and [Unity integration contract](../party/docs/unity-integration.md).
+
+**Deployed Endpoint Contracts *(actual URLs supplied post-deployment from stack outputs — do not invent URLs)*:**
+- **WebSocket Endpoint (`WebSocketUrl`):** `wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod`. This **bare** URL (with no query string) is also the ticket `endpoint` returned by `POST /party` and written to `PartyTicket` by `openParty`. Clients connect to `<endpoint>?party=<gameSessionId>&token=<playerSessionId>` (validated on `$connect` via Lambda `REQUEST` authorizer with SHA-256 constant-time token comparison), then send `{"action":"sync"}` on open.
+- **Party Creation Endpoint (`CreatePartyUrl`):** `AWS_IAM`-authenticated Lambda Function URL (`POST /party`), invoked cross-account by Account A's reveal workflow role (`us-east-1` -> `ap-south-1`, SigV4 service `lambda`, region `ap-south-1`).
+- **Leaderboard Endpoint (`LeaderboardUrl`):** `AWS_IAM`-authenticated Lambda Function URL (`GET /leaderboard?groupId=<groupId>[&limit=50&nextToken=<cursor>]`), signed SigV4 for region `ap-south-1` / service `lambda` by either Account A's AppSync proxy role or Unity's authenticated Cognito Identity Pool IAM role (decision pending team confirmation).
+- **Cross-Account Auth Requirements:** Both Function URLs require `AuthType: AWS_IAM` with resource policies granting `lambda:InvokeFunctionUrl` (`lambda:FunctionUrlAuthType = AWS_IAM`) and `lambda:InvokeFunction` exclusively to explicit `ArnPrincipal` caller role ARNs (`-c callerRoleArns=...`, optional `-c leaderboardCallerRoleArns=...`). No API keys, no wildcard `*` principals, and no account-wide `AccountPrincipal` fallback.
 
 ```
 POST /party
   request:  { "groupId": "g-123", "playerIds": ["u-1", "u-2", "u-3"] }
   response: { "gameSessionId": "pty-...",
-              "endpoint": "wss://abc123.execute-api.<region>.amazonaws.com/prod",
+              "endpoint": "wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod",
               "expiresAt": "2026-12-24T22:00:00Z",
               "playerSessionIds": { "u-1": "<join token>", "u-2": "<join token>" } }
 
@@ -127,10 +132,13 @@ GET /leaderboard?groupId=g-123
 ```
 
 Calling `POST /party` again for the same `groupId` before anyone connects returns the same
-party with **new** tokens; the caller must use the tokens from the latest response. The workflow passes each player's
-`playerSessionId` to the `openParty` mutation. Each player then reads only their own ticket
-with `myPartyTicket` (see "Reveal night, end to end" above). The WebSocket messages are
-defined in [Party architecture](party-architecture.md#the-websocket-protocol).
+party with **new** tokens; the caller must use the tokens from the latest response. Each ticket's
+`endpoint` is always the bare `wss://...` URL without query parameters (`openParty` rejects query
+strings on `PartyTicket.endpoint`). The workflow passes each player's `gameSessionId`, bare
+`endpoint`, and `playerSessionId` to the `openParty` mutation. Each player then reads only their own
+ticket with `myPartyTicket` (see "Reveal night, end to end" above), appends `?party=<gameSessionId>&token=<playerSessionId>`
+when connecting, and sends `{"action":"sync"}` after opening. The WebSocket messages are defined
+in [Party architecture](party-architecture.md#the-websocket-protocol).
 
 ## 3. AI API — owner: Deeraj · used by: `giftIdeas` and `myVoiceLine` resolvers
 
@@ -184,7 +192,7 @@ and writes it here:
 | --- | --- | --- | --- |
 | A (backend) | Agneay | `us-east-1` | 2026-12-17 |
 | B (Unity client and hosting) | Chetan | `us-east-1` | 2026-12-18 |
-| C (party) | Prasanna | `__________` | |
+| C (party) | Prasanna | `ap-south-1` — Asia Pacific (Mumbai) | 2026-12-18 (confirmed for Account C) |
 | D (AI and reveal) | Deeraj | `ap-southeast-2` | 2026-12-17 |
 
 What this means for the contracts:

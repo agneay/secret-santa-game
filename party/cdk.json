@@ -2,7 +2,7 @@
   "app": "npx tsx bin/app.ts",
   "context": {
     "stage": "sandbox",
-    "region": "",
+    "region": "ap-south-1",
     "account": "",
     "mock": "false",
     "callerRoleArns": "",

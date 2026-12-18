@@ -138,7 +138,7 @@ Run from `party/`:
 npm install
 npm run build                                    # tsc --noEmit
 npm test                                         # Vitest unit, mocked integration, and CDK tests
-npx cdk synth --strict -c region=ap-south-1 -c permissionsBoundaryArn=arn:aws:iam::<ACCOUNT_C_ID>:policy/SecretSantaPartyRuntimeBoundary
+npx cdk synth --strict -c permissionsBoundaryArn=arn:aws:iam::<ACCOUNT_C_ID>:policy/SecretSantaPartyRuntimeBoundary  # Uses ap-south-1 from cdk.json
 ```
 
 ### Seed & Multi-User WebSocket Testing (Future Sandbox)
@@ -147,10 +147,10 @@ npx cdk synth --strict -c region=ap-south-1 -c permissionsBoundaryArn=arn:aws:ia
 npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2"
 
 # Explicit sandbox write:
-npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2" --write-aws --table SecretSanta-sandbox-Party-State --region <REGION> --profile <NON_ROOT_PROFILE>
+npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2" --write-aws --table SecretSanta-sandbox-Party-State --region ap-south-1 --profile <NON_ROOT_PROFILE>
 
-# WebSocket client (run in separate terminals for u-1 and u-2):
-npx tsx scripts/websocket-client.ts --endpoint wss://<api-id>.execute-api.<region>.amazonaws.com/prod --party <partyId> --token <rawToken> --stay-open
+# WebSocket client (pass the bare WebSocketUrl / PartyTicket.endpoint; client appends ?party=...&token=...):
+npx tsx scripts/websocket-client.ts --endpoint wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod --party <partyId> --token <rawToken> --stay-open
 
 # SigV4 Party API smoke test:
 npx tsx scripts/sigv4-test.ts <CreatePartyUrl> <LeaderboardUrl>
@@ -158,7 +158,7 @@ npx tsx scripts/sigv4-test.ts <CreatePartyUrl> <LeaderboardUrl>
 
 ## 9. Deployment Prerequisites & Known Limitations
 
-1. **Record/Confirm Account C Region (`ap-south-1`, pending team PR):** Ensure the separate Account C region configuration PR is merged (or pass `-c region=ap-south-1` during local synth/deploy).
+1. **Account C Region Confirmed (`ap-south-1`, Asia Pacific – Mumbai):** Configured in [cdk.json](cdk.json) and recorded in [docs/integration-contracts.md](../docs/integration-contracts.md); Account A (`us-east-1`) must sign Party Function URL requests for region `ap-south-1`.
 2. **Non-root IAM identity & AWS Budgets:** Do not deploy using your root account identity (`arn:aws:iam::<ACCOUNT_C_ID>:root`). Create a least-privilege IAM user/role with a non-root CLI profile and configure AWS Budgets alerts (e.g., \$5 / \$10 / \$25 actual & forecasted) before running `cdk bootstrap` or `cdk deploy`.
 3. **Obtain `<ACCOUNT_A_ROLE_ARN>`** from Deeraj (`backend/reveal/`) for `-c callerRoleArns=...` and resolve Unity's `GET /leaderboard` auth design (AppSync proxy vs Cognito IAM) with Agneay and Chetan.
 4. **Live AWS integration tests remaining:** All automated tests currently use local Vitest mocks (`createInMemoryDdb` expression subset simulator + mocked SDK clients) and CDK synthesis assertions; end-to-end live AWS sandbox testing awaits deployment.

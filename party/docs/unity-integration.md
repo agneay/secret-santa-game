@@ -15,20 +15,20 @@ Before connecting to the party WebSocket:
      "groupId": "g-123",
      "userId": "u-1",
      "gameSessionId": "pty-a1b2c3d4e5f67890",
-     "endpoint": "wss://<api-id>.execute-api.<region>.amazonaws.com/prod",
+     "endpoint": "wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod",
      "playerSessionId": "<raw 128-bit URL-safe join token>"
    }
    ```
-   *(Note: requires Account A PR #10 `backend/party-ticket-endpoint` merged so `PartyTicket` carries `endpoint` instead of `ip`/`port`.)*
+   *(Note: requires Account A PR #10 `backend/party-ticket-endpoint` merged so `PartyTicket` carries `endpoint` instead of `ip`/`port`; `endpoint` is always a bare `wss://...` URL with no query string.)*
 
 ---
 
 ## 2. WebSocket Endpoint & Connection Format
 
-- **Endpoint format:** `wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod` *(planned Account C region: `ap-south-1`, Asia Pacific — Mumbai; exact `<api-id>` supplied after deployment)*
-- **Connection URL:**
+- **`WebSocketUrl` / `PartyTicket.endpoint` (bare endpoint, no query string):** `wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod` *(planned Account C region: `ap-south-1`, Asia Pacific — Mumbai; exact `<api-id>` supplied after deployment)*.
+- **Client connection URL (constructed by Unity, then send `{"action":"sync"}` on open):**
   ```text
-  wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod?party=<gameSessionId>&token=<playerSessionId>
+  <endpoint>?party=<gameSessionId>&token=<playerSessionId>
   ```
 - **Authentication:** API Gateway WebSocket `REQUEST` authorizer validates `party` and `token` query parameters on `$connect` using constant-time SHA-256 hash verification. Missing/expired/invalid tokens are rejected at handshake (`403` / `401`).
 - **Never log** the full connection URL or `playerSessionId` in client telemetry or console logs.

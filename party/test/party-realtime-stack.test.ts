@@ -115,6 +115,22 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
       expect(u.Properties.AuthType).toBe('AWS_IAM');
     }
 
+    // WebSocketUrl output and CreatePartyFn PARTY_WS_ENDPOINT remain bare wss:// URLs with no query string.
+    const realtimeJson = sandboxRealtime.toJSON() as {
+      Outputs?: Record<string, { Value?: unknown }>;
+    };
+    const wsUrlOutputStr = JSON.stringify(realtimeJson.Outputs?.WebSocketUrl?.Value ?? '');
+    expect(wsUrlOutputStr).toContain('wss://');
+    expect(wsUrlOutputStr).not.toContain('?');
+    expect(wsUrlOutputStr).not.toContain('party=');
+    const createFn = Object.entries(sandboxRealtime.findResources('AWS::Lambda::Function')).find(([k]) =>
+      k.includes('CreatePartyFn'),
+    )?.[1];
+    const wsEnvStr = JSON.stringify(createFn?.Properties?.Environment?.Variables?.PARTY_WS_ENDPOINT ?? '');
+    expect(wsEnvStr).toContain('wss://');
+    expect(wsEnvStr).not.toContain('?');
+    expect(wsEnvStr).not.toContain('party=');
+
     // Parameterized Account A caller permission exists without wildcard principals.
     const permissions = Object.values(sandboxRealtime.findResources('AWS::Lambda::Permission'));
     const crossAccountPermissions = permissions.filter(
