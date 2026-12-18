@@ -2,17 +2,23 @@
 
 This project's WebGL build and remote Addressables are hosted on **S3 + CloudFront (OAC) + AWS WAF** in **AWS Account B**, provisioned via CDK in [unity/infra](infra/).
 
-## 1. Deploy Hosting Infrastructure (CDK, `us-east-1`)
+## 1. Deploy Hosting Infrastructure (CDK)
 
-CloudFront WAF Web ACLs must live in `us-east-1`. From `unity/infra/`:
+The S3 bucket and CloudFront distribution deploy to your Account B Region (`CDK_DEFAULT_REGION` or `-c region=<REGION>`). When WAF is enabled for demo week, `SecretSantaWafStack` deploys to `us-east-1` (required for CloudFront WAF Web ACLs).
+
+From `unity/infra/`:
 
 ```powershell
 npm install
-npx cdk bootstrap   # first time only in Account B
-npx cdk deploy      # outputs BucketName, DistributionId, WebGlUrl
+npx cdk bootstrap   # first time only in Account B (and us-east-1 if enabling WAF)
+npx cdk deploy --all
 ```
 
-To deploy without WAF before demo week: `npx cdk deploy -c enableWaf=false`.
+WAF is **off by default** (`"enableWaf": "false"` in `cdk.json`) to avoid monthly charges until demo week. Enable it for demo week with:
+
+```powershell
+npx cdk deploy --all -c enableWaf=true
+```
 
 ## 2. Build WebGL
 

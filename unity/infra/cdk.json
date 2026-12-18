@@ -1,6 +1,7 @@
 {
   "app": "npx tsx bin/app.ts",
   "context": {
-    "enableWaf": true
+    "enableWaf": "false",
+    "@aws-cdk/core:defaultCrossStackReferences": "weak"
   }
 }

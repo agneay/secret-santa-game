@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -81,7 +82,7 @@ namespace SecretSanta.Analytics
                 eventType = eventType,
                 playerId = AuthSession.IsSignedIn ? AuthSession.UserId : "anonymous",
                 groupId = groupId ?? "",
-                ts = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                ts = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
                 props = props ?? new Dictionary<string, object>()
             });
         }

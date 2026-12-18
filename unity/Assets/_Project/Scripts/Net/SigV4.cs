@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -23,8 +24,8 @@ namespace SecretSanta.Net
             DateTime utcNow)
         {
             const string contentType = "application/x-amz-json-1.1";
-            var amzDate = utcNow.ToString("yyyyMMddTHHmmssZ");
-            var dateStamp = utcNow.ToString("yyyyMMdd");
+            var amzDate = utcNow.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture);
+            var dateStamp = utcNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var payloadHash = Sha256Hex(Encoding.UTF8.GetBytes(body ?? ""));
 
             var canonicalHeaders = new StringBuilder()
