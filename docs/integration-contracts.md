@@ -21,7 +21,7 @@ type Group {
   revealAt: AWSDateTime
 }
 
-type Member { userId: ID!, displayName: String!, city: String, avatarKey: String }
+type Member { userId: ID!, displayName: String!, city: String, avatarKey: String }   # avatarKey: null until setAvatar; see "Avatars"
 type Pair   { a: ID!, b: ID! }
 
 type Wishlist   { userId: ID!, groupId: ID!, items: [String!]!, updatedAt: AWSDateTime! }   # owner-only
@@ -67,6 +67,7 @@ type Mutation {
   saveWishlist(groupId: ID!, items: [String!]!): Wishlist!
   runDraw(groupId: ID!): Group!                                 # organiser only
   dropOut(groupId: ID!): Group!                                 # see "Dropping out" below
+  setAvatar(groupId: ID!, avatarKey: String!): Group!          # members only; preset keys, see "Avatars"
 
   # Called only by the reveal workflow (IAM auth). Stores one ticket per player
   # and sets the group's status to REVEALED.
@@ -75,7 +76,7 @@ type Mutation {
 
 type Subscription {
   onGroupUpdated(groupId: ID!): Group
-    @aws_subscribe(mutations: ["joinGroup", "setOffLimits", "setRevealAt", "runDraw", "dropOut", "openParty"])
+    @aws_subscribe(mutations: ["joinGroup", "setOffLimits", "setRevealAt", "runDraw", "dropOut", "openParty", "setAvatar"])
 }
 
 input PairInput { a: ID!, b: ID! }
@@ -93,6 +94,7 @@ input PartyTicketInput {
 - An assignment is readable only by its giver.
 - A party ticket and a voice line are readable only by the player they belong to.
 - `setOffLimits`, `setRevealAt` and `runDraw` are allowed only for the organiser.
+- `setAvatar` changes only the caller's own avatar, and only in a group they belong to.
 - `openParty` accepts only IAM calls from the reveal workflow's role, never Cognito users.
 - `onGroupUpdated` checks that the subscriber is a member of the group. Without that check, anyone
   who knows a group ID could watch it. `Group` never carries assignments, tickets or wishlists,
@@ -100,6 +102,18 @@ input PartyTicketInput {
 - `leaderboard` is readable only by members of the group, checked by the resolver before it
   calls account C. Account C's `GET /leaderboard` can't check membership itself, which is why
   Unity reads it through AppSync and never calls account C directly.
+
+### Avatars
+
+Players pick one of a fixed set of avatars built into the game. There are no photo uploads.
+
+- **Keys** (the resolver rejects anything else with `InvalidAvatar`): `avatar/elf`, `avatar/reindeer`,
+  `avatar/snowman`, `avatar/santa`, `avatar/gingerbread`, `avatar/penguin`.
+- **Per group:** `setAvatar` sets `Member.avatarKey` for the caller in that group, at any status, and
+  fires `onGroupUpdated` so everyone sees it live. Joining the group again keeps the avatar.
+- **Unity** ships the images in the build (`Resources/Avatars/`). When `avatarKey` is null or not a key
+  it knows, it shows an initials badge instead, so a newer key never breaks an older build.
+- Adding a key needs a change here first, then the backend, then the images.
 
 ### Leaderboard
 

@@ -77,6 +77,7 @@ type Mutation {
   saveWishlist(groupId: ID!, items: [String!]!): Wishlist!
   runDraw(groupId: ID!): Group!                                 # organiser only
   dropOut(groupId: ID!): Group!                                 # see "Dropping out" in the contract
+  setAvatar(groupId: ID!, avatarKey: String!): Group!          # members only; preset keys, see "Avatars" in the contract
 
   # Called only by the reveal workflow (IAM auth). Stores one ticket per player
   # and sets the group's status to REVEALED.
@@ -85,7 +86,7 @@ type Mutation {
 
 type Subscription {
   onGroupUpdated(groupId: ID!): Group
-    @aws_subscribe(mutations: ["joinGroup", "setOffLimits", "setRevealAt", "runDraw", "dropOut", "openParty"])
+    @aws_subscribe(mutations: ["joinGroup", "setOffLimits", "setRevealAt", "runDraw", "dropOut", "openParty", "setAvatar"])
 }
 
 input PairInput { a: ID!, b: ID! }

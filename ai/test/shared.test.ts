@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BadRequest, curatedIdeas, ideasCacheKey, parseIdeasRequest, parseModelIdeas, parseVoiceRequest, voiceKey } from '../lambda/shared';
+import { BadRequest, curatedIdeas, ideasCacheKey, parseIdeasRequest, parseModelIdeas, parseVoiceRequest, santaSsml, voiceKey } from '../lambda/shared';
 
 const req = { wishlist: ['books', 'filter coffee'], budget: 1000, currency: 'INR' };
 
@@ -20,7 +20,7 @@ describe('parseVoiceRequest', () => {
   it('rejects path tricks in ids', () => expect(() => parseVoiceRequest({ groupId: '../x', playerId: 'u', text: 'hi' })).toThrow(BadRequest));
   it('keys by group, player and text hash', () => {
     const k = voiceKey(parseVoiceRequest({ groupId: 'g-1', playerId: 'u-1', text: 'Ho ho ho!' }));
-    expect(k).toMatch(/^voice\/g-1\/u-1\/[0-9a-f]{32}\.mp3$/);
+    expect(k).toMatch(/^voice\/g-1\/u-1\/santa1-[0-9a-f]{32}\.mp3$/);
   });
 });
 
@@ -43,4 +43,24 @@ describe('cache and fallback', () => {
   it('cache key ignores item order and case', () =>
     expect(ideasCacheKey(req)).toBe(ideasCacheKey({ ...req, wishlist: ['Filter Coffee', 'BOOKS'] })));
   it('curated ideas are at most 5', () => expect(curatedIdeas(req).length).toBeLessThanOrEqual(5));
+});
+
+describe('santaSsml', () => {
+  it('turns the reveal line into a jolly, dramatic Santa line', () => {
+    const ssml = santaSsml('Ho ho ho! You drew Prasanna!');
+    expect(ssml).toMatch(/^<speak>.*<\/speak>$/);
+    expect(ssml).toContain('<emphasis level="strong">Prasanna</emphasis>');
+    expect(ssml).toContain('<break time="600ms"/>');
+  });
+  it('escapes names, so a player can not inject SSML', () => {
+    const ssml = santaSsml('Ho ho ho! You drew <break time="10s"/> & Co!');
+    expect(ssml).toContain('&lt;break time=&quot;10s&quot;/&gt; &amp; Co');
+    expect(ssml).not.toContain('<break time="10s"/>');
+  });
+  it('still speaks other text, in the deep voice', () => {
+    expect(santaSsml('Merry Christmas!')).toBe('<speak><prosody rate="90%" pitch="-10%">Merry Christmas!</prosody></speak>');
+  });
+  it('versions the cache key, so old-style clips are not reused', () => {
+    expect(voiceKey({ groupId: 'g', playerId: 'u', text: 'x' })).toMatch(/\/santa1-[0-9a-f]{32}\.mp3$/);
+  });
 });
