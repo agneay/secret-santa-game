@@ -39,6 +39,14 @@ type PartyTicket {
 # A fresh presigned link to the player's own "You drew …" clip. Owner-only.
 type VoiceLine { url: AWSURL!, expiresAt: AWSDateTime! }
 
+# One player's running total across all of the group's party rounds. Members only.
+type LeaderboardEntry {
+  userId: ID!
+  displayName: String!     # from the group's members
+  score: Int!              # sum over every finished round
+  badges: [String!]!       # union of badges earned in any round
+}
+
 enum GroupStatus { OPEN DRAWN REVEALED }
 
 type Query {
@@ -48,6 +56,7 @@ type Query {
   myPartyTicket(groupId: ID!): PartyTicket     # null until the party opens
   myVoiceLine(groupId: ID!): VoiceLine         # only when status is REVEALED; resolver calls POST /voice (account D)
   giftIdeas(groupId: ID!): [String!]!          # resolver calls the AI API (account D)
+  leaderboard(groupId: ID!): [LeaderboardEntry!]!  # members only; resolver calls GET /leaderboard (account C)
 }
 
 type Mutation {
@@ -88,6 +97,23 @@ input PartyTicketInput {
 - `onGroupUpdated` checks that the subscriber is a member of the group. Without that check, anyone
   who knows a group ID could watch it. `Group` never carries assignments, tickets or wishlists,
   so every member can safely receive every update.
+- `leaderboard` is readable only by members of the group, checked by the resolver before it
+  calls account C. Account C's `GET /leaderboard` can't check membership itself, which is why
+  Unity reads it through AppSync and never calls account C directly.
+
+### Leaderboard
+
+Live round results reach players through the party WebSocket's `results` message. `leaderboard`
+is for the running totals across every round the group has played, for the lobby and after the party.
+
+- The resolver calls `GET /leaderboard?groupId=…` in account C (signed for `ap-south-1`), follows
+  `nextToken` until it has every entry, and adds each player's `displayName` from the group's members.
+  A player who is no longer a member shows their `userId` as the name.
+- Entries are sorted by `score`, highest first, then by `userId`, the same order as the `results` message.
+- Before the group's first finished round, the list is empty. Only players who finished at least
+  one round appear; Unity shows other members with a score of 0 if it wants to.
+- If account C can't be reached, `leaderboard` fails with a `LeaderboardUnavailable` error. It never
+  returns made-up or partial scores.
 
 ### Reveal night, end to end
 
@@ -116,7 +142,7 @@ Account C owns the **Live Reveal Party** (`party/`) in AWS Region **`ap-south-1`
 **Deployed Endpoint Contracts *(actual URLs supplied post-deployment from stack outputs — do not invent URLs)*:**
 - **WebSocket Endpoint (`WebSocketUrl`):** `wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod`. This **bare** URL (with no query string) is also the ticket `endpoint` returned by `POST /party` and written to `PartyTicket` by `openParty`. Clients connect to `<endpoint>?party=<gameSessionId>&token=<playerSessionId>` (validated on `$connect` via Lambda `REQUEST` authorizer with SHA-256 constant-time token comparison), then send `{"action":"sync"}` on open.
 - **Party Creation Endpoint (`CreatePartyUrl`):** `AWS_IAM`-authenticated Lambda Function URL (`POST /party`), invoked cross-account by Account A's reveal workflow role (`us-east-1` -> `ap-south-1`, SigV4 service `lambda`, region `ap-south-1`).
-- **Leaderboard Endpoint (`LeaderboardUrl`):** `AWS_IAM`-authenticated Lambda Function URL (`GET /leaderboard?groupId=<groupId>[&limit=50&nextToken=<cursor>]`), signed SigV4 for region `ap-south-1` / service `lambda` by either Account A's AppSync proxy role or Unity's authenticated Cognito Identity Pool IAM role (decision pending team confirmation).
+- **Leaderboard Endpoint (`LeaderboardUrl`):** `AWS_IAM`-authenticated Lambda Function URL (`GET /leaderboard?groupId=<groupId>[&limit=50&nextToken=<cursor>]`), signed SigV4 for region `ap-south-1` / service `lambda` by Account A's `leaderboard` resolver role only (passed as `-c leaderboardCallerRoleArns=...`). Unity never calls it directly; it reads the `leaderboard` query (see "Leaderboard" in section 1).
 - **Cross-Account Auth Requirements:** Both Function URLs require `AuthType: AWS_IAM` with resource policies granting `lambda:InvokeFunctionUrl` (`lambda:FunctionUrlAuthType = AWS_IAM`) and `lambda:InvokeFunction` exclusively to explicit `ArnPrincipal` caller role ARNs (`-c callerRoleArns=...`, optional `-c leaderboardCallerRoleArns=...`). No API keys, no wildcard `*` principals, and no account-wide `AccountPrincipal` fallback.
 
 ```
@@ -174,8 +200,9 @@ Agreed `eventType` values (add more by pull request): `app_open`, `sign_in`, `gr
 ## 5. Cross-account auth — owners: Prasanna, Deeraj · used by: Agneay
 
 - Each function URL in accounts C and D uses `AuthType: AWS_IAM`.
-- A resource-based policy on each function lets account A's workflow role and
-  `giftIdeas` resolver role call `lambda:InvokeFunctionUrl` (with
+- A resource-based policy on each function lets the account A roles that call it
+  (the reveal workflow role, the `giftIdeas` and `myVoiceLine` resolver roles for account D, and the
+  `leaderboard` resolver role for account C's `GET /leaderboard`) call `lambda:InvokeFunctionUrl` (with
   `lambda:FunctionUrlAuthType = AWS_IAM`) and `lambda:InvokeFunction`. Newer function URLs
   check both.
 - Callers in account A sign their requests with SigV4, for the callee's Region (see "Regions").
