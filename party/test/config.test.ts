@@ -25,6 +25,7 @@ describe('readStageConfig', () => {
       mock: false,
       callerRoleArns: [],
       leaderboardCallerRoleArns: [],
+      permissionsBoundaryArn: undefined,
       stackPrefix: 'SecretSanta-sandbox-Party',
       removalPolicy: RemovalPolicy.DESTROY,
       deletionProtection: false,
@@ -32,9 +33,10 @@ describe('readStageConfig', () => {
     });
   });
 
-  it('parses a valid demo configuration with account ID and cross-account role ARNs', () => {
+  it('parses a valid demo configuration with account ID, cross-account role ARNs, and permissions boundary ARN', () => {
     const roleA = 'arn:aws:iam::111122223333:role/RevealWorkflowRole';
     const roleB = 'arn:aws:iam::444455556666:role/AppSyncLeaderboardRole';
+    const boundaryArn = 'arn:aws:iam::123456789012:policy/SecretSantaPartyRuntimeBoundary';
     const app = new App({
       context: {
         stage: 'demo',
@@ -43,6 +45,7 @@ describe('readStageConfig', () => {
         mock: 'true',
         callerRoleArns: roleA,
         leaderboardCallerRoleArns: roleB,
+        permissionsBoundaryArn: boundaryArn,
       },
     });
     const cfg = readStageConfig(app);
@@ -54,6 +57,7 @@ describe('readStageConfig', () => {
       mock: true,
       callerRoleArns: [roleA],
       leaderboardCallerRoleArns: [roleB],
+      permissionsBoundaryArn: boundaryArn,
       stackPrefix: 'SecretSanta-demo-Party',
       removalPolicy: RemovalPolicy.RETAIN,
       deletionProtection: true,
@@ -80,5 +84,35 @@ describe('readStageConfig', () => {
     expect(() =>
       readStageConfig(new App({ context: { region: 'ap-south-1', callerRoleArns: 'not-an-arn' } })),
     ).toThrow(/Invalid IAM role ARN/);
+    expect(() =>
+      readStageConfig(
+        new App({
+          context: {
+            region: 'ap-south-1',
+            permissionsBoundaryArn: 'arn:aws:iam::aws:policy/AdministratorAccess',
+          },
+        }),
+      ),
+    ).toThrow(/Invalid IAM permissions boundary policy ARN/);
+    expect(() =>
+      readStageConfig(
+        new App({
+          context: {
+            region: 'ap-south-1',
+            permissionsBoundaryArn: 'arn:aws:iam::123456789012:policy/Wild*',
+          },
+        }),
+      ),
+    ).toThrow(/Invalid IAM permissions boundary policy ARN/);
+    expect(() =>
+      readStageConfig(
+        new App({
+          context: {
+            region: 'ap-south-1',
+            permissionsBoundaryArn: 'arn:aws:iam::123456789012:role/NotAPolicy',
+          },
+        }),
+      ),
+    ).toThrow(/Invalid IAM permissions boundary policy ARN/);
   });
 });

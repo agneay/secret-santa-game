@@ -33,13 +33,20 @@ let sandboxData: Template;
 let sandboxRealtime: Template;
 let demoData: Template;
 let demoRealtime: Template;
+let boundedData: Template;
+let boundedRealtime: Template;
+const TEST_BOUNDARY_ARN = 'arn:aws:iam::123456789012:policy/SecretSantaPartyRuntimeBoundary';
 
 beforeAll(() => {
   ({ dataTemplate: sandboxData, realtimeTemplate: sandboxRealtime } = synthStage('sandbox', {
     callerRoleArns: 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
   }));
   ({ dataTemplate: demoData, realtimeTemplate: demoRealtime } = synthStage('demo'));
-}, 60_000);
+  ({ dataTemplate: boundedData, realtimeTemplate: boundedRealtime } = synthStage('sandbox', {
+    callerRoleArns: 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
+    permissionsBoundaryArn: TEST_BOUNDARY_ARN,
+  }));
+}, 90_000);
 
 describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
   it('creates WebSocket API, all 6 routes ($connect, $disconnect, echo, sync, start, tap), REQUEST authorizer, and throttled prod stage', () => {
@@ -213,5 +220,39 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
         stage: 'demo',
       },
     });
+  });
+
+  it('applies configured permissionsBoundaryArn to all 11 Account C service roles without touching bootstrap or creating managed policies', () => {
+    const roles = boundedRealtime.findResources('AWS::IAM::Role');
+    const roleEntries = Object.entries(roles);
+    expect(roleEntries).toHaveLength(11); // 10 Lambda execution roles + 1 Step Functions role
+
+    for (const [logicalId, role] of roleEntries) {
+      expect(logicalId).not.toContain('cdk-hnb659fds');
+      expect(role.Properties.PermissionsBoundary).toBe(TEST_BOUNDARY_ARN);
+      expect(JSON.stringify(role.Properties)).not.toContain('AdministratorAccess');
+    }
+
+    // Data stack introduces zero IAM roles; neither stack creates an inline ManagedPolicy resource.
+    expect(Object.keys(boundedData.findResources('AWS::IAM::Role'))).toHaveLength(0);
+    expect(Object.keys(boundedData.findResources('AWS::IAM::ManagedPolicy'))).toHaveLength(0);
+    expect(Object.keys(boundedRealtime.findResources('AWS::IAM::ManagedPolicy'))).toHaveLength(0);
+
+    // Without -c permissionsBoundaryArn=..., no invented policy ARN is attached.
+    for (const role of Object.values(sandboxRealtime.findResources('AWS::IAM::Role'))) {
+      expect(role.Properties.PermissionsBoundary).toBeUndefined();
+    }
+
+    // Runtime policies, AWS_IAM Function URLs, and explicit cross-account principals remain intact under the boundary.
+    boundedRealtime.hasOutput('RuntimePermissionsBoundaryArn', { Value: TEST_BOUNDARY_ARN });
+    for (const url of Object.values(boundedRealtime.findResources('AWS::Lambda::Url'))) {
+      expect(url.Properties.AuthType).toBe('AWS_IAM');
+    }
+    const policies = Object.values(boundedRealtime.findResources('AWS::IAM::Policy'));
+    for (const policy of policies) {
+      const statements = policy.Properties.PolicyDocument.Statement as Array<{ Action: string | string[] }>;
+      const actions = statements.flatMap((s) => (Array.isArray(s.Action) ? s.Action : [s.Action]));
+      expect(actions).not.toContain('*');
+    }
   });
 });
