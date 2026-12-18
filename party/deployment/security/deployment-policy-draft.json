@@ -1,5 +1,5 @@
 {
-  "_comment": "DRAFT ONLY — Not applied to AWS Account 670163018229. Split into (A) Workstation Caller Policy and (B) Custom CloudFormation Execution Policy passed via `cdk bootstrap --cloudformation-execution-policies`.",
+  "_comment": "DRAFT ONLY — Not applied in AWS Account 670163018229. Zero IAM users or static access keys are used (`aws login` issues short-lived credentials). Replace <RUNTIME_PERMISSIONS_BOUNDARY_NAME> (e.g., SecretSantaPartyRuntimeBoundary) with the created boundary policy name before attaching to cfn-exec-role; CDK must also apply PermissionsBoundary.of(app).apply(...) in a follow-up code PR before deploying with this policy.",
   "workstationCallerPolicy_SecretSantaPartyDeployer": {
     "Version": "2012-10-17",
     "Statement": [
@@ -41,7 +41,7 @@
         "Resource": "*"
       },
       {
-        "Sid": "ExplicitDenyBillingAccountAndUserManagement",
+        "Sid": "ExplicitDenyBillingAccountUsersBoundariesAndPassRole",
         "Effect": "Deny",
         "Action": [
           "aws-portal:*",
@@ -49,13 +49,29 @@
           "billing:*",
           "budgets:*",
           "ce:*",
+          "payments:*",
+          "tax:*",
+          "purchase-orders:*",
           "organizations:*",
           "iam:CreateUser",
+          "iam:DeleteUser",
           "iam:CreateAccessKey",
+          "iam:UpdateAccessKey",
           "iam:CreateLoginProfile",
           "iam:UpdateLoginProfile",
           "iam:PutUserPolicy",
-          "iam:AttachUserPolicy"
+          "iam:AttachUserPolicy",
+          "iam:PutUserPermissionsBoundary",
+          "iam:DeleteUserPermissionsBoundary",
+          "iam:PutRolePermissionsBoundary",
+          "iam:DeleteRolePermissionsBoundary",
+          "iam:UpdateAssumeRolePolicy",
+          "iam:PassRole",
+          "iam:CreatePolicy",
+          "iam:DeletePolicy",
+          "iam:CreatePolicyVersion",
+          "iam:DeletePolicyVersion",
+          "iam:SetDefaultPolicyVersion"
         ],
         "Resource": "*"
       }
@@ -88,7 +104,7 @@
         }
       },
       {
-        "Sid": "ReadCdkBootstrapAssetsAndVersion",
+        "Sid": "ReadCdkBootstrapVersionParameter",
         "Effect": "Allow",
         "Action": [
           "ssm:GetParameter"
@@ -244,22 +260,34 @@
         }
       },
       {
-        "Sid": "ManagePartyServiceRolesGlobalIam",
+        "Sid": "CreateAndUpdateBoundedPartyServiceRolesOnly",
         "Effect": "Allow",
         "Action": [
           "iam:CreateRole",
-          "iam:DeleteRole",
-          "iam:GetRole",
           "iam:PutRolePolicy",
-          "iam:DeleteRolePolicy",
+          "iam:DeleteRolePolicy"
+        ],
+        "Resource": "arn:aws:iam::670163018229:role/SecretSanta-*-Party-*",
+        "Condition": {
+          "ArnEquals": {
+            "iam:PermissionsBoundary": "arn:aws:iam::670163018229:policy/<RUNTIME_PERMISSIONS_BOUNDARY_NAME>"
+          }
+        }
+      },
+      {
+        "Sid": "ReadTagAndCleanupPartyServiceRoles",
+        "Effect": "Allow",
+        "Action": [
+          "iam:GetRole",
           "iam:GetRolePolicy",
+          "iam:DeleteRole",
           "iam:TagRole",
           "iam:UntagRole"
         ],
         "Resource": "arn:aws:iam::670163018229:role/SecretSanta-*-Party-*"
       },
       {
-        "Sid": "AttachOnlyAwsLambdaBasicExecutionToPartyRoles",
+        "Sid": "AttachOnlyAwsLambdaBasicExecutionToBoundedPartyRoles",
         "Effect": "Allow",
         "Action": [
           "iam:AttachRolePolicy",
@@ -268,7 +296,8 @@
         "Resource": "arn:aws:iam::670163018229:role/SecretSanta-*-Party-*",
         "Condition": {
           "ArnEquals": {
-            "iam:PolicyARN": "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+            "iam:PolicyARN": "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+            "iam:PermissionsBoundary": "arn:aws:iam::670163018229:policy/<RUNTIME_PERMISSIONS_BOUNDARY_NAME>"
           }
         }
       },
@@ -287,7 +316,7 @@
         }
       },
       {
-        "Sid": "DenyBillingAccountAndUserEscalation",
+        "Sid": "DenyBoundaryBypassTrustMutationUsersAndBilling",
         "Effect": "Deny",
         "Action": [
           "aws-portal:*",
@@ -295,11 +324,28 @@
           "billing:*",
           "budgets:*",
           "ce:*",
+          "payments:*",
+          "tax:*",
+          "purchase-orders:*",
           "organizations:*",
           "iam:CreateUser",
+          "iam:DeleteUser",
           "iam:CreateAccessKey",
+          "iam:UpdateAccessKey",
+          "iam:CreateLoginProfile",
+          "iam:UpdateLoginProfile",
           "iam:PutUserPolicy",
-          "iam:AttachUserPolicy"
+          "iam:AttachUserPolicy",
+          "iam:PutUserPermissionsBoundary",
+          "iam:DeleteUserPermissionsBoundary",
+          "iam:PutRolePermissionsBoundary",
+          "iam:DeleteRolePermissionsBoundary",
+          "iam:UpdateAssumeRolePolicy",
+          "iam:CreatePolicy",
+          "iam:DeletePolicy",
+          "iam:CreatePolicyVersion",
+          "iam:DeletePolicyVersion",
+          "iam:SetDefaultPolicyVersion"
         ],
         "Resource": "*"
       }

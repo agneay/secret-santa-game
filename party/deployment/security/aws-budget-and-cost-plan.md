@@ -45,12 +45,15 @@
 
 ---
 
-## 4. `[FUTURE MANUAL ACTION]` AWS Console Setup Steps (Requires Prasannaa's Approval)
+## 4. `[FUTURE MANUAL ACTION]` AWS Console Spend Limit & Budget Setup (Requires Account Owner Approval)
 
-1. Sign in to the AWS Console (`670163018229`) with your non-root identity (or root strictly for initial billing configuration if IAM billing access isn't enabled yet).
-2. Navigate to **Billing and Cost Management -> Preferences -> Billing preferences -> Alert preferences** and enable **Receive AWS Free Tier alerts** + **CloudWatch billing alerts** (note billing metrics reside in `us-east-1`).
-3. Navigate to **Billing and Cost Management -> Cost Explorer** -> click **Launch Cost Explorer** (enable if not active; takes ~24h to populate).
-4. Navigate to **Billing and Cost Management -> Budgets -> Create a budget**:
+1. Sign in via AWS Sign-In (`670163018229`, project owner account — **no root access keys, no IAM user keys**).
+2. **Set Hard Project Spend Limit (`AWS Settings -> Billing` — Strongest Guard):**
+   - In the new AWS Console experience, navigate to **AWS Settings -> Billing** and configure a monthly **Spend Limit** (e.g., `$10.00` or your approved hackathon ceiling).
+   - Unlike AWS Budgets (which sends email notifications only), the AWS **Spend Limit** pauses project usage if exceeded. *(Note: only the project owner can set or adjust this limit.)*
+3. Navigate to **Billing and Cost Management -> Preferences -> Billing preferences -> Alert preferences** and enable **Receive AWS Free Tier alerts** + **CloudWatch billing alerts** (note billing metrics reside in `us-east-1`).
+4. Navigate to **Billing and Cost Management -> Cost Explorer** -> click **Launch Cost Explorer** (enable if not active; takes ~24h to populate).
+5. Navigate to **Billing and Cost Management -> Budgets -> Create a budget** *(proactive alerts complementing the AWS Spend Limit)*:
    - Select **Customize (advanced)** -> **Cost budget**.
    - **Budget name:** `SecretSanta-AccountC-Party-Monthly`.
    - **Period:** Monthly | **Renewal type:** Recurring | **Amount:** `$10.00`.
@@ -58,4 +61,4 @@
    - Add Alert 2: **Actual** >= `80%` (`$8.00`) -> Email `<PRASANNA_ALERT_EMAIL>`.
    - Add Alert 3: **Actual** >= `100%` (`$10.00`) -> Email `<PRASANNA_ALERT_EMAIL>`.
    - Add Alert 4: **Forecasted** >= `100%` (`$10.00`) -> Email `<PRASANNA_ALERT_EMAIL>`.
-5. Review and click **Create budget**.
+6. Review and click **Create budget**.

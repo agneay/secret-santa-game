@@ -1,7 +1,8 @@
 # Account C — Runtime IAM Audit (`SecretSanta-<stage>-Party`)
 
-**Source Verified:** Synthesized `party/cdk.out/SecretSanta-sandbox-Party-Realtime.template.json` from `origin/main` (`5f7be32`)  
-**Total Runtime IAM Roles:** `11` (`10` Lambda execution roles + `1` Step Functions StateMachine role)
+**Source Verified:** Synthesized `party/cdk.out/SecretSanta-sandbox-Party-Realtime.template.json` from `origin/main` (`f273fb5`)  
+**Total Runtime IAM Roles:** `11` (`10` Lambda execution roles + `1` Step Functions StateMachine role)  
+**Runtime Ceiling Boundary:** Drafted in [runtime-permissions-boundary.json](runtime-permissions-boundary.json) (`SecretSantaPartyRuntimeBoundary`) — required on all `SecretSanta-*-Party-*` roles when deploying under `SecretSantaPartyCfnExecPolicy` (applied via `PermissionsBoundary.of(app).apply(...)` in a future CDK PR).
 
 ---
 
