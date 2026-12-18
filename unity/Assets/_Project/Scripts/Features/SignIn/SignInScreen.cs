@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using SecretSanta.Analytics;
 using SecretSanta.Auth;
 using SecretSanta.Features.Lobby;
 using UnityEngine;
@@ -64,6 +65,7 @@ namespace SecretSanta.Features.SignIn
 
         void Awake()
         {
+            AnalyticsService.EnsureStarted();
             var config = Services.Config;
             _auth = Services.Auth;
             modeText.text = _auth.IsMock
@@ -174,6 +176,7 @@ namespace SecretSanta.Features.SignIn
                 case AuthStatus.Success:
                     if (AuthSession.IsSignedIn)
                     {
+                        AnalyticsService.Track("sign_in");
                         ShowSignedIn();
                         GoToLobby();
                     }

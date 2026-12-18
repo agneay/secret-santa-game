@@ -35,6 +35,8 @@ namespace SecretSanta.EditorTools
         {
             SignInSceneBuilder.Build();
             Build();
+            RevealSceneBuilder.Build();
+            PartySceneBuilder.Build();
             EditorSceneManager.OpenScene(SignInSceneBuilder.ScenePath);
         }
 
@@ -170,6 +172,15 @@ namespace SecretSanta.EditorTools
             screen.copyIdButton = Btn("CopyId", idRow.transform, "Copy", 160);
 
             screen.groupInfoText = Label("Info", detail.transform, "", 26, FontStyle.Normal, TextAnchor.MiddleLeft);
+
+            var drawRow = Group("DrawRow", detail.transform, true, 12);
+            screen.drawStatusText = Label("DrawStatus", drawRow.transform, "", 22, FontStyle.Italic, TextAnchor.MiddleLeft);
+            screen.drawStatusText.color = MutedText;
+            screen.runDrawButton = Btn("RunDraw", drawRow.transform, "Run draw", 180);
+            screen.openRevealButton = Btn("OpenReveal", drawRow.transform, "Open reveal", 200);
+            screen.openRevealButton.GetComponent<Image>().color = new Color(0.14f, 0.48f, 0.74f, 0.95f);
+            screen.dropOutButton = Btn("DropOut", drawRow.transform, "Drop out", 160);
+            screen.dropOutButton.GetComponent<Image>().color = new Color(0.55f, 0.2f, 0.24f, 0.92f);
 
             var columns = Group("Columns", detail.transform, true, 24);
             Layout(columns, flexibleHeight: 1);

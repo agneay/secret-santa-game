@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using SecretSanta.Analytics;
 using SecretSanta.Api;
 using SecretSanta.Auth;
+using SecretSanta.Features.Reveal;
 using SecretSanta.Net.GraphQL;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -54,6 +56,12 @@ namespace SecretSanta.Features.Lobby
         public Button giftIdeasButton;
         public Text giftIdeasText;
 
+        [Header("Draw & Reveal")]
+        public Text drawStatusText;
+        public Button runDrawButton;
+        public Button openRevealButton;
+        public Button dropOutButton;
+
         [Header("Status")]
         public Text statusText;
 
@@ -94,6 +102,9 @@ namespace SecretSanta.Features.Lobby
             copyIdButton.onClick.AddListener(OnCopyId);
             saveWishlistButton.onClick.AddListener(OnSaveWishlist);
             giftIdeasButton.onClick.AddListener(OnGiftIdeas);
+            if (runDrawButton != null) runDrawButton.onClick.AddListener(OnRunDraw);
+            if (openRevealButton != null) openRevealButton.onClick.AddListener(OnOpenReveal);
+            if (dropOutButton != null) dropOutButton.onClick.AddListener(OnDropOut);
 
             OnLiveChanged(_api.IsLive);
             ShowGroup(null);
@@ -160,6 +171,7 @@ namespace SecretSanta.Features.Lobby
             await Run("Joining…", async () =>
             {
                 var group = await _api.JoinGroupAsync(id);
+                AnalyticsService.Track("group_joined", group.id);
                 Upsert(group);
                 Select(group);
                 joinIdInput.text = "";
@@ -288,6 +300,90 @@ namespace SecretSanta.Features.Lobby
             var canEditWishlist = group.status != GroupStatus.REVEALED;
             wishlistInput.interactable = canEditWishlist;
             saveWishlistButton.interactable = canEditWishlist && _busy == 0;
+
+            RefreshDrawControls(group);
+        }
+
+        void RefreshDrawControls(Group group)
+        {
+            var me = AuthSession.UserId;
+            var isOrg = group.IsOrganiser(me);
+            if (drawStatusText != null)
+            {
+                drawStatusText.text = group.status switch
+                {
+                    GroupStatus.OPEN => isOrg
+                        ? $"Ready to draw ({group.members.Count} members)."
+                        : "Waiting for the organiser to run the draw.",
+                    GroupStatus.DRAWN => _api.IsMock
+                        ? "Names drawn! Click Open Reveal to test reveal night."
+                        : "Names drawn! Waiting for reveal night.",
+                    GroupStatus.REVEALED => "Reveal night is live! Unwrap your match & join the party.",
+                    _ => ""
+                };
+            }
+            if (runDrawButton != null)
+            {
+                runDrawButton.gameObject.SetActive(isOrg && group.status == GroupStatus.OPEN);
+                runDrawButton.interactable = _busy == 0 && group.members.Count >= 2;
+            }
+            if (openRevealButton != null)
+            {
+                var showReveal = group.status == GroupStatus.REVEALED || (_api.IsMock && group.status == GroupStatus.DRAWN);
+                openRevealButton.gameObject.SetActive(showReveal);
+                openRevealButton.interactable = _busy == 0;
+            }
+            if (dropOutButton != null)
+            {
+                dropOutButton.gameObject.SetActive(group.status != GroupStatus.REVEALED);
+                dropOutButton.interactable = _busy == 0;
+            }
+        }
+
+        async void OnRunDraw()
+        {
+            if (_selected == null) return;
+            var groupId = _selected.id;
+            await Run("Running the Secret Santa draw…", async () =>
+            {
+                var updated = await _api.RunDrawAsync(groupId);
+                AnalyticsService.Track("draw_run", groupId);
+                OnGroupUpdated(updated);
+                SetStatus("Names drawn! Each member's assignment is sealed until reveal night.", false);
+            });
+        }
+
+        async void OnOpenReveal()
+        {
+            if (_selected == null) return;
+            if (_selected.status == GroupStatus.DRAWN && _api is MockSecretSantaApi mock)
+            {
+                await Run("Starting reveal night (mock)…", async () =>
+                {
+                    var updated = await mock.TriggerMockRevealAsync(_selected.id);
+                    OnGroupUpdated(updated);
+                });
+            }
+            if (_selected == null || _selected.status != GroupStatus.REVEALED) return;
+            GameContext.SelectedGroup = _selected;
+            if (Application.CanStreamedLevelBeLoaded(RevealScreen.SceneName))
+                SceneManager.LoadScene(RevealScreen.SceneName);
+            else
+                SetStatus("Reveal scene isn't in Build Settings. Run Secret Santa > Rebuild All Scenes.", true);
+        }
+
+        async void OnDropOut()
+        {
+            if (_selected == null) return;
+            var groupId = _selected.id;
+            await Run("Dropping out of group…", async () =>
+            {
+                await _api.DropOutAsync(groupId);
+                _groups.RemoveAll(g => g.id == groupId);
+                RebuildGroupList();
+                Select(_groups.FirstOrDefault());
+                SetStatus("You left the group.", false);
+            });
         }
 
         // ---------- wishlist ----------
@@ -336,6 +432,7 @@ namespace SecretSanta.Features.Lobby
             var w = await _api.SaveWishlistAsync(_selected.id, items);
             _savedItems = w?.items ?? items;
             wishlistInput.text = string.Join("\n", _savedItems);
+            AnalyticsService.Track("wishlist_saved", _selected.id, new Dictionary<string, object> { { "items", _savedItems.Count } });
         }
 
         async void OnGiftIdeas()
@@ -417,6 +514,7 @@ namespace SecretSanta.Features.Lobby
             foreach (var b in new[] { refreshButton, createButton, joinButton, giftIdeasButton })
                 b.interactable = idle;
             saveWishlistButton.interactable = idle && _selected != null && _selected.status != GroupStatus.REVEALED;
+            if (_selected != null) RefreshDrawControls(_selected);
             foreach (var b in _groupButtons) b.interactable = idle;
         }
 

@@ -11,5 +11,10 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Project/Scenes/Lobby.unity
     guid: 97fc31340d6e2e048b086470632087f7
+  - enabled: 1
+    path: Assets/_Project/Scenes/Reveal.unity
+    guid: ec2755df223fd5a47b933b7924a7f4d6
+  - enabled: 1
+    path: Assets/_Project/Scenes/Party.unity
+    guid: e7e0c9ea877a20149b2b14f9cfaa1b99
   m_configObjects: {}
-  m_UseUCBPForAssetBundles: 0

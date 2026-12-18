@@ -31,6 +31,7 @@ namespace SecretSanta.Api
         // The "server": shared by every instance for the whole Play session
         static readonly Dictionary<string, Group> Groups = new Dictionary<string, Group>();
         static readonly Dictionary<string, Wishlist> Wishlists = new Dictionary<string, Wishlist>(); // key: groupId|userId
+        static readonly Dictionary<string, Assignment> Assignments = new Dictionary<string, Assignment>(); // key: groupId|giverId
         static readonly List<(string groupId, string userId, Action<Group> onUpdate)> Subscribers =
             new List<(string, string, Action<Group>)>();
         static int _nextId = 1;
@@ -40,6 +41,7 @@ namespace SecretSanta.Api
         {
             Groups.Clear();
             Wishlists.Clear();
+            Assignments.Clear();
             Subscribers.Clear();
             _nextId = 1;
         }
@@ -61,6 +63,7 @@ namespace SecretSanta.Api
         {
             get
             {
+                if (!string.IsNullOrWhiteSpace(AuthSession.DisplayName)) return AuthSession.DisplayName;
                 var email = AuthSession.Email ?? "player";
                 var at = email.IndexOf('@');
                 return at > 0 ? email.Substring(0, at) : email;
@@ -156,6 +159,133 @@ namespace SecretSanta.Api
                 };
 
             return items.Take(5).Select(i => $"Something around \"{i}\", within {price} (mock idea)").ToList();
+        }
+
+        public async Task<Group> RunDrawAsync(string groupId)
+        {
+            await MainThread.Delay(Latency * 2);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (!group.IsOrganiser(me)) throw new ApiException("Only the organiser can run the draw.", "Unauthorized");
+            if (group.status != GroupStatus.OPEN) throw new ApiException("The draw has already been run.", "InvalidState");
+            if (group.members.Count < 2) throw new ApiException("Need at least 2 members to run the draw.", "InvalidState");
+
+            // Simple cyclic derangement for mock mode
+            var shuffled = group.members.OrderBy(_ => UnityEngine.Random.value).ToList();
+            for (var i = 0; i < shuffled.Count; i++)
+            {
+                var giver = shuffled[i];
+                var receiver = shuffled[(i + 1) % shuffled.Count];
+                Assignments[Key(groupId, giver.userId)] = new Assignment
+                {
+                    groupId = groupId,
+                    giverId = giver.userId,
+                    receiverId = receiver.userId,
+                    receiverName = receiver.displayName
+                };
+            }
+
+            group.status = GroupStatus.DRAWN;
+            Publish(group);
+            return Copy(group);
+        }
+
+        public async Task<Group> DropOutAsync(string groupId)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (group.status == GroupStatus.REVEALED)
+                throw new ApiException("Cannot drop out after reveal night has started.", "InvalidState");
+
+            if (group.status == GroupStatus.DRAWN)
+            {
+                var myAssign = Assignments.TryGetValue(Key(groupId, me), out var a) ? a : null;
+                var giverAssign = Assignments.Values.FirstOrDefault(x => x.groupId == groupId && x.receiverId == me);
+                if (giverAssign != null && myAssign != null)
+                {
+                    giverAssign.receiverId = myAssign.receiverId;
+                    giverAssign.receiverName = myAssign.receiverName;
+                }
+                Assignments.Remove(Key(groupId, me));
+            }
+
+            group.members.RemoveAll(m => m.userId == me);
+            Publish(group);
+            return Copy(group);
+        }
+
+        public async Task<Group> SetOffLimitsAsync(string groupId, IReadOnlyList<Pair> pairs)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (!group.IsOrganiser(me)) throw new ApiException("Only the organiser can set off-limits pairs.", "Unauthorized");
+            if (group.status != GroupStatus.OPEN) throw new ApiException("Off-limits can only be changed while OPEN.", "InvalidState");
+            group.offLimits = pairs?.Select(p => new Pair { a = p.a, b = p.b }).ToList() ?? new List<Pair>();
+            Publish(group);
+            return Copy(group);
+        }
+
+        public async Task<Group> SetRevealAtAsync(string groupId, string revealAtIso)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (!group.IsOrganiser(me)) throw new ApiException("Only the organiser can schedule reveal night.", "Unauthorized");
+            if (group.status == GroupStatus.REVEALED) throw new ApiException("Reveal has already started.", "InvalidState");
+            group.revealAt = revealAtIso;
+            Publish(group);
+            return Copy(group);
+        }
+
+        public async Task<Assignment> MyAssignmentAsync(string groupId)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            RequireMember(groupId, me);
+            return Assignments.TryGetValue(Key(groupId, me), out var a) ? Copy(a) : null;
+        }
+
+        public async Task<PartyTicket> MyPartyTicketAsync(string groupId)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (group.status != GroupStatus.REVEALED) return null;
+            return new PartyTicket
+            {
+                groupId = groupId,
+                userId = me,
+                gameSessionId = "pty-mock-" + groupId,
+                endpoint = "mock://party",
+                playerSessionId = "mock-token-" + me
+            };
+        }
+
+        public async Task<VoiceLine> MyVoiceLineAsync(string groupId)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (group.status != GroupStatus.REVEALED) return null;
+            return new VoiceLine
+            {
+                url = "",
+                expiresAt = DateTime.UtcNow.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ssZ")
+            };
+        }
+
+        /// <summary>Simulates Step Functions opening reveal night in mock mode.</summary>
+        public async Task<Group> TriggerMockRevealAsync(string groupId)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (group.status == GroupStatus.OPEN) await RunDrawAsync(groupId);
+            group.status = GroupStatus.REVEALED;
+            Publish(group);
+            return Copy(group);
         }
 
         public IDisposable SubscribeToGroup(string groupId, Action<Group> onUpdate, Action<string> onError)
