@@ -1,0 +1,354 @@
+{
+  "_comment": "DRAFT ONLY — Not applied in AWS Account 670163018229. Zero IAM users or static access keys are used (`aws login` issues short-lived credentials). Replace <RUNTIME_PERMISSIONS_BOUNDARY_NAME> (e.g., SecretSantaPartyRuntimeBoundary) with the created boundary policy name before attaching to cfn-exec-role; CDK must also apply PermissionsBoundary.of(app).apply(...) in a follow-up code PR before deploying with this policy.",
+  "workstationCallerPolicy_SecretSantaPartyDeployer": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "AssumeCdkBootstrapRolesInMumbaiOnly",
+        "Effect": "Allow",
+        "Action": "sts:AssumeRole",
+        "Resource": [
+          "arn:aws:iam::670163018229:role/cdk-hnb659fds-deploy-role-670163018229-ap-south-1",
+          "arn:aws:iam::670163018229:role/cdk-hnb659fds-file-publishing-role-670163018229-ap-south-1",
+          "arn:aws:iam::670163018229:role/cdk-hnb659fds-image-publishing-role-670163018229-ap-south-1",
+          "arn:aws:iam::670163018229:role/cdk-hnb659fds-lookup-role-670163018229-ap-south-1"
+        ]
+      },
+      {
+        "Sid": "ReadOnlyPartyCloudFormationStatus",
+        "Effect": "Allow",
+        "Action": [
+          "cloudformation:DescribeStacks",
+          "cloudformation:DescribeStackEvents",
+          "cloudformation:DescribeStackResources",
+          "cloudformation:GetTemplate",
+          "cloudformation:ListStackResources"
+        ],
+        "Resource": [
+          "arn:aws:cloudformation:ap-south-1:670163018229:stack/SecretSanta-*-Party-*/*",
+          "arn:aws:cloudformation:ap-south-1:670163018229:stack/CDKToolkit/*"
+        ],
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "IdentityVerificationOnly",
+        "Effect": "Allow",
+        "Action": "sts:GetCallerIdentity",
+        "Resource": "*"
+      },
+      {
+        "Sid": "ExplicitDenyBillingAccountUsersBoundariesAndPassRole",
+        "Effect": "Deny",
+        "Action": [
+          "aws-portal:*",
+          "account:*",
+          "billing:*",
+          "budgets:*",
+          "ce:*",
+          "payments:*",
+          "tax:*",
+          "purchase-orders:*",
+          "organizations:*",
+          "iam:CreateUser",
+          "iam:DeleteUser",
+          "iam:CreateAccessKey",
+          "iam:UpdateAccessKey",
+          "iam:CreateLoginProfile",
+          "iam:UpdateLoginProfile",
+          "iam:PutUserPolicy",
+          "iam:AttachUserPolicy",
+          "iam:PutUserPermissionsBoundary",
+          "iam:DeleteUserPermissionsBoundary",
+          "iam:PutRolePermissionsBoundary",
+          "iam:DeleteRolePermissionsBoundary",
+          "iam:UpdateAssumeRolePolicy",
+          "iam:PassRole",
+          "iam:CreatePolicy",
+          "iam:DeletePolicy",
+          "iam:CreatePolicyVersion",
+          "iam:DeletePolicyVersion",
+          "iam:SetDefaultPolicyVersion"
+        ],
+        "Resource": "*"
+      }
+    ]
+  },
+  "cloudFormationExecutionPolicy_SecretSantaPartyCfnExecPolicy": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "ManagePartyCloudFormationStacks",
+        "Effect": "Allow",
+        "Action": [
+          "cloudformation:CreateStack",
+          "cloudformation:UpdateStack",
+          "cloudformation:DeleteStack",
+          "cloudformation:DescribeStacks",
+          "cloudformation:DescribeStackEvents",
+          "cloudformation:DescribeStackResources",
+          "cloudformation:GetTemplate",
+          "cloudformation:CreateChangeSet",
+          "cloudformation:DeleteChangeSet",
+          "cloudformation:DescribeChangeSet",
+          "cloudformation:ExecuteChangeSet"
+        ],
+        "Resource": "arn:aws:cloudformation:ap-south-1:670163018229:stack/SecretSanta-*-Party-*/*",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "ReadCdkBootstrapVersionParameter",
+        "Effect": "Allow",
+        "Action": [
+          "ssm:GetParameter"
+        ],
+        "Resource": "arn:aws:ssm:ap-south-1:670163018229:parameter/cdk-bootstrap/hnb659fds/version",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "ReadCdkBootstrapAssetBucket",
+        "Effect": "Allow",
+        "Action": [
+          "s3:GetObject",
+          "s3:ListBucket"
+        ],
+        "Resource": [
+          "arn:aws:s3:::cdk-hnb659fds-assets-670163018229-ap-south-1",
+          "arn:aws:s3:::cdk-hnb659fds-assets-670163018229-ap-south-1/*"
+        ],
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "ManagePartyDynamoDbTables",
+        "Effect": "Allow",
+        "Action": [
+          "dynamodb:CreateTable",
+          "dynamodb:UpdateTable",
+          "dynamodb:DeleteTable",
+          "dynamodb:DescribeTable",
+          "dynamodb:DescribeTimeToLive",
+          "dynamodb:UpdateTimeToLive",
+          "dynamodb:DescribeContinuousBackups",
+          "dynamodb:UpdateContinuousBackups",
+          "dynamodb:ListTagsOfResource",
+          "dynamodb:TagResource",
+          "dynamodb:UntagResource"
+        ],
+        "Resource": "arn:aws:dynamodb:ap-south-1:670163018229:table/SecretSanta-*-Party-*",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "ManagePartyLambdasAndFunctionUrls",
+        "Effect": "Allow",
+        "Action": [
+          "lambda:CreateFunction",
+          "lambda:DeleteFunction",
+          "lambda:GetFunction",
+          "lambda:GetFunctionConfiguration",
+          "lambda:UpdateFunctionCode",
+          "lambda:UpdateFunctionConfiguration",
+          "lambda:AddPermission",
+          "lambda:RemovePermission",
+          "lambda:GetPolicy",
+          "lambda:CreateFunctionUrlConfig",
+          "lambda:UpdateFunctionUrlConfig",
+          "lambda:DeleteFunctionUrlConfig",
+          "lambda:GetFunctionUrlConfig",
+          "lambda:ListTags",
+          "lambda:TagResource",
+          "lambda:UntagResource"
+        ],
+        "Resource": "arn:aws:lambda:ap-south-1:670163018229:function:SecretSanta-*-Party-*",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "ManagePartyWebSocketApiGatewayV2InMumbai",
+        "Effect": "Allow",
+        "Action": [
+          "apigateway:GET",
+          "apigateway:POST",
+          "apigateway:PUT",
+          "apigateway:PATCH",
+          "apigateway:DELETE",
+          "apigateway:TagResource",
+          "apigateway:UntagResource"
+        ],
+        "Resource": [
+          "arn:aws:apigateway:ap-south-1::/apis*",
+          "arn:aws:apigateway:ap-south-1::/tags*"
+        ],
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "ManagePartyRoundTimerStepFunctions",
+        "Effect": "Allow",
+        "Action": [
+          "states:CreateStateMachine",
+          "states:UpdateStateMachine",
+          "states:DeleteStateMachine",
+          "states:DescribeStateMachine",
+          "states:ValidateStateMachineDefinition",
+          "states:TagResource",
+          "states:UntagResource",
+          "states:ListTagsForResource"
+        ],
+        "Resource": "arn:aws:states:ap-south-1:670163018229:stateMachine:SecretSanta-*-Party-*",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "ManagePartyLogGroups",
+        "Effect": "Allow",
+        "Action": [
+          "logs:CreateLogGroup",
+          "logs:DeleteLogGroup",
+          "logs:PutRetentionPolicy",
+          "logs:DeleteRetentionPolicy",
+          "logs:TagResource",
+          "logs:UntagResource",
+          "logs:ListTagsForResource"
+        ],
+        "Resource": [
+          "arn:aws:logs:ap-south-1:670163018229:log-group:/aws/lambda/SecretSanta-*-Party-*",
+          "arn:aws:logs:ap-south-1:670163018229:log-group:SecretSanta-*-Party-*"
+        ],
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "DescribeLogGroupsRequiredByCloudFormation",
+        "Effect": "Allow",
+        "Action": "logs:DescribeLogGroups",
+        "Resource": "*",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "ap-south-1"
+          }
+        }
+      },
+      {
+        "Sid": "CreateAndUpdateBoundedPartyServiceRolesOnly",
+        "Effect": "Allow",
+        "Action": [
+          "iam:CreateRole",
+          "iam:PutRolePolicy",
+          "iam:DeleteRolePolicy"
+        ],
+        "Resource": "arn:aws:iam::670163018229:role/SecretSanta-*-Party-*",
+        "Condition": {
+          "ArnEquals": {
+            "iam:PermissionsBoundary": "arn:aws:iam::670163018229:policy/<RUNTIME_PERMISSIONS_BOUNDARY_NAME>"
+          }
+        }
+      },
+      {
+        "Sid": "ReadTagAndCleanupPartyServiceRoles",
+        "Effect": "Allow",
+        "Action": [
+          "iam:GetRole",
+          "iam:GetRolePolicy",
+          "iam:DeleteRole",
+          "iam:TagRole",
+          "iam:UntagRole"
+        ],
+        "Resource": "arn:aws:iam::670163018229:role/SecretSanta-*-Party-*"
+      },
+      {
+        "Sid": "AttachOnlyAwsLambdaBasicExecutionToBoundedPartyRoles",
+        "Effect": "Allow",
+        "Action": [
+          "iam:AttachRolePolicy",
+          "iam:DetachRolePolicy"
+        ],
+        "Resource": "arn:aws:iam::670163018229:role/SecretSanta-*-Party-*",
+        "Condition": {
+          "ArnEquals": {
+            "iam:PolicyARN": "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+            "iam:PermissionsBoundary": "arn:aws:iam::670163018229:policy/<RUNTIME_PERMISSIONS_BOUNDARY_NAME>"
+          }
+        }
+      },
+      {
+        "Sid": "PassOnlyPartyRolesToLambdaOrStepFunctions",
+        "Effect": "Allow",
+        "Action": "iam:PassRole",
+        "Resource": "arn:aws:iam::670163018229:role/SecretSanta-*-Party-*",
+        "Condition": {
+          "StringEquals": {
+            "iam:PassedToService": [
+              "lambda.amazonaws.com",
+              "states.amazonaws.com"
+            ]
+          }
+        }
+      },
+      {
+        "Sid": "DenyBoundaryBypassTrustMutationUsersAndBilling",
+        "Effect": "Deny",
+        "Action": [
+          "aws-portal:*",
+          "account:*",
+          "billing:*",
+          "budgets:*",
+          "ce:*",
+          "payments:*",
+          "tax:*",
+          "purchase-orders:*",
+          "organizations:*",
+          "iam:CreateUser",
+          "iam:DeleteUser",
+          "iam:CreateAccessKey",
+          "iam:UpdateAccessKey",
+          "iam:CreateLoginProfile",
+          "iam:UpdateLoginProfile",
+          "iam:PutUserPolicy",
+          "iam:AttachUserPolicy",
+          "iam:PutUserPermissionsBoundary",
+          "iam:DeleteUserPermissionsBoundary",
+          "iam:PutRolePermissionsBoundary",
+          "iam:DeleteRolePermissionsBoundary",
+          "iam:UpdateAssumeRolePolicy",
+          "iam:CreatePolicy",
+          "iam:DeletePolicy",
+          "iam:CreatePolicyVersion",
+          "iam:DeletePolicyVersion",
+          "iam:SetDefaultPolicyVersion"
+        ],
+        "Resource": "*"
+      }
+    ]
+  }
+}

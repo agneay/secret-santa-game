@@ -114,7 +114,7 @@ Broadcast at most once every **250 ms** when scores change:
 ```
 
 ### 4.4 Final Results (`type: "results"`)
-Broadcast once when the Step Functions 60-second round timer completes finalization. `entries` are sorted descending by `score`, ties broken ascending by `userId`. `winner` is `null` if all players scored `0`.
+Broadcast when the Step Functions 60-second round timer completes finalization (at-least-once delivery on broadcast retries; clients must ignore repeat `results` frames for the same `round`). `entries` are sorted descending by `score`, ties broken ascending by `userId`. `winner` is `null` if all players scored `0`.
 ```json
 {
   "type": "results",

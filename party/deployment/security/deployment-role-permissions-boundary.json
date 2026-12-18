@@ -1,0 +1,105 @@
+{
+  "_comment": "DRAFT PERMISSIONS BOUNDARY ONLY — Not applied in AWS Account 670163018229. Caps the maximum effective permissions of an assumed non-root deployer role (if delegated via OIDC / Identity Center / STS role instead of direct `aws login`).",
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowAssumeOnlyMumbaiCdkBootstrapRoles",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": [
+        "arn:aws:iam::670163018229:role/cdk-hnb659fds-deploy-role-670163018229-ap-south-1",
+        "arn:aws:iam::670163018229:role/cdk-hnb659fds-file-publishing-role-670163018229-ap-south-1",
+        "arn:aws:iam::670163018229:role/cdk-hnb659fds-image-publishing-role-670163018229-ap-south-1",
+        "arn:aws:iam::670163018229:role/cdk-hnb659fds-lookup-role-670163018229-ap-south-1"
+      ]
+    },
+    {
+      "Sid": "AllowReadOnlyPartyAndBootstrapStacksInMumbai",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DescribeStackResources",
+        "cloudformation:GetTemplate",
+        "cloudformation:ListStackResources"
+      ],
+      "Resource": [
+        "arn:aws:cloudformation:ap-south-1:670163018229:stack/SecretSanta-*-Party-*/*",
+        "arn:aws:cloudformation:ap-south-1:670163018229:stack/CDKToolkit/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
+    },
+    {
+      "Sid": "AllowCallerIdentityInspection",
+      "Effect": "Allow",
+      "Action": "sts:GetCallerIdentity",
+      "Resource": "*"
+    },
+    {
+      "Sid": "AllowSandboxPartySmokeInvocationOnly",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:InvokeFunctionUrl",
+        "lambda:InvokeFunction"
+      ],
+      "Resource": "arn:aws:lambda:ap-south-1:670163018229:function:SecretSanta-sandbox-Party-*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
+    },
+    {
+      "Sid": "DenyBoundaryTamperingAndAllIamAdmin",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateUser",
+        "iam:DeleteUser",
+        "iam:CreateAccessKey",
+        "iam:UpdateAccessKey",
+        "iam:CreateLoginProfile",
+        "iam:UpdateLoginProfile",
+        "iam:PutUserPolicy",
+        "iam:AttachUserPolicy",
+        "iam:PutUserPermissionsBoundary",
+        "iam:DeleteUserPermissionsBoundary",
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:PutRolePermissionsBoundary",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:PassRole",
+        "iam:CreatePolicy",
+        "iam:DeletePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyBillingAccountAndOrganizationAdmin",
+      "Effect": "Deny",
+      "Action": [
+        "aws-portal:*",
+        "account:*",
+        "billing:*",
+        "budgets:*",
+        "ce:*",
+        "payments:*",
+        "tax:*",
+        "purchase-orders:*",
+        "organizations:*"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

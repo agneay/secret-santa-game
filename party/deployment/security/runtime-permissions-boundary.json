@@ -1,0 +1,118 @@
+{
+  "_comment": "DRAFT RUNTIME PERMISSIONS BOUNDARY ONLY — Not applied in AWS Account 670163018229. Must be attached as PermissionsBoundary to every SecretSanta-*-Party-* role created by CloudFormation when using SecretSantaPartyCfnExecPolicy (apply in CDK via PermissionsBoundary.of(app).apply(...) in a future PR).",
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowPartyCloudWatchLogsInMumbai",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": [
+        "arn:aws:logs:ap-south-1:670163018229:log-group:/aws/lambda/SecretSanta-*-Party-*",
+        "arn:aws:logs:ap-south-1:670163018229:log-group:/aws/lambda/SecretSanta-*-Party-*:*",
+        "arn:aws:logs:ap-south-1:670163018229:log-group:SecretSanta-*-Party-*",
+        "arn:aws:logs:ap-south-1:670163018229:log-group:SecretSanta-*-Party-*:*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
+    },
+    {
+      "Sid": "AllowStepFunctionsVendedLogsInMumbai",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogDelivery",
+        "logs:GetLogDelivery",
+        "logs:UpdateLogDelivery",
+        "logs:DeleteLogDelivery",
+        "logs:ListLogDeliveries",
+        "logs:PutResourcePolicy",
+        "logs:DescribeResourcePolicies",
+        "logs:DescribeLogGroups"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
+    },
+    {
+      "Sid": "AllowPartyDynamoDbDataOperationsInMumbai",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:Query",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:ConditionCheckItem"
+      ],
+      "Resource": "arn:aws:dynamodb:ap-south-1:670163018229:table/SecretSanta-*-Party-*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
+    },
+    {
+      "Sid": "AllowPartyWebSocketManageConnectionsProdStageMumbai",
+      "Effect": "Allow",
+      "Action": "execute-api:ManageConnections",
+      "Resource": "arn:aws:execute-api:ap-south-1:670163018229:*/prod/*/@connections/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
+    },
+    {
+      "Sid": "AllowStartPartyRoundTimerInMumbai",
+      "Effect": "Allow",
+      "Action": "states:StartExecution",
+      "Resource": "arn:aws:states:ap-south-1:670163018229:stateMachine:SecretSanta-*-Party-*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
+    },
+    {
+      "Sid": "AllowStepFunctionsInvokePartyFinalizeLambdaInMumbai",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:ap-south-1:670163018229:function:SecretSanta-*-Party-*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "ap-south-1"
+        }
+      }
+    },
+    {
+      "Sid": "DenyAllIamStsInfraAndBillingPrivilegeEscalation",
+      "Effect": "Deny",
+      "Action": [
+        "iam:*",
+        "sts:*",
+        "cloudformation:*",
+        "s3:*",
+        "ec2:*",
+        "aws-portal:*",
+        "account:*",
+        "billing:*",
+        "budgets:*",
+        "ce:*",
+        "payments:*",
+        "tax:*",
+        "purchase-orders:*",
+        "organizations:*"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
