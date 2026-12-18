@@ -2,7 +2,7 @@
 
 The plan assumes about three weeks. Stretch or squeeze the phases to fit the real deadline:
 
-- Hackathon deadline: **20 December 2026**
+- Hackathon deadline: **20 December 2026, 11:59 PM** (end of the day). Keep the evening of the 20th for submitting, not building.
 
 ## Final two days (decided 18 December)
 
