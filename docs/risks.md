@@ -2,7 +2,7 @@
 
 | Risk | Owner | Fallback |
 | --- | --- | --- |
-| GameLift is blocked on a free-plan account, or Realtime takes too long to learn | Prasanna | Run the unwrap party as a turn-based game over AppSync subscriptions, with no game servers. Or upgrade account C to a paid plan within 6 months, which keeps its credits |
+| GameLift is not offered in the new AWS experience (free or paid plan) and doesn't run in WebGL | Prasanna | **Done:** the party moved to serverless WebSockets ([design](party-architecture.md)). If that slips, run it as a turn-based game over AppSync subscriptions in account A |
 | A cross-account call fails late | Agneay | Wire the whole path with mocks by the end of week 1, so every hop is proven early |
 | iOS push needs a paid Apple developer membership | Deeraj, Chetan | Use Android push through Firebase plus in-game alerts over AppSync. WebGL gets in-game alerts only |
 | One account runs out of credit | That account's owner | Redeploy that slice into another account from this repo. That's why everything lives in code |

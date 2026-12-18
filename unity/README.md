@@ -5,7 +5,7 @@
 The Unity project: sign-in, lobby, wishlist, draw and reveal screens, the GraphQL client
 with subscriptions, Addressables, and the WebGL build hosted on S3 and CloudFront.
 
-- Unity Editor version (LTS): `__________` (to be confirmed)
+- Unity Editor version: **Unity 6.7 LTS** (agreed by the team). Everyone uses the same 6.7 LTS patch release; `ProjectSettings/ProjectVersion.txt` records the exact one.
 - Targets: Android, WebGL (iOS only if someone has an Apple developer account)
 - Git LFS rules are in `unity/.gitattributes`. Run `git lfs install` once before the first asset commit.
 

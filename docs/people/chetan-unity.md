@@ -4,7 +4,7 @@
 
 ## You own
 
-- The Unity project and the editor version (LTS, agreed on day 1)
+- The Unity project and the editor version (Unity 6.7 LTS, agreed by the team)
 - Screens: sign-in, lobby and groups, wishlist (with gift ideas), draw status, reveal, party, leaderboard
 - Cognito sign-in in Unity, and short-lived credentials from the identity pool
 - A GraphQL client for AppSync: queries, mutations and the `onGroupUpdated` subscription over WebSockets
@@ -41,7 +41,7 @@ Teammates own backend/ (Agneay, account A), party/ (Prasanna, account C) and ai/
 Don't edit their folders.
 
 Setup:
-- Unity <VERSION> LTS. Targets: Android and WebGL.
+- Unity 6.7 LTS. Targets: Android and WebGL.
 - Backend (from Agneay): AppSync endpoint <APPSYNC_URL>, Cognito user pool <POOL_ID>,
   app client <CLIENT_ID>, identity pool <IDENTITY_POOL_ID>, Region <REGION>.
 - The GraphQL schema in docs/integration-contracts.md is the contract. If something is

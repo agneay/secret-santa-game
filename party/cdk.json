@@ -1,0 +1,12 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "stage": "sandbox",
+    "region": "",
+    "account": "",
+    "mock": "false",
+    "callerRoleArns": "",
+    "leaderboardCallerRoleArns": "",
+    "@aws-cdk/core:defaultCrossStackReferences": "weak"
+  }
+}

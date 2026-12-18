@@ -1,0 +1,10 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "stage": "sandbox",
+    "aiBaseUrl": "",
+    "aiAccountId": "",
+    "alarmEmail": "",
+    "@aws-cdk/core:defaultCrossStackReferences": "weak"
+  }
+}

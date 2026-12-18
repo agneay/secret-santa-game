@@ -1,0 +1,37 @@
+{
+  "name": "secret-santa-party",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Live reveal party for Secret Santa: The Game (AWS account C): API Gateway WebSockets, Lambda, DynamoDB",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run",
+    "synth": "cdk synth --strict",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy --all",
+    "destroy": "cdk destroy --all",
+    "seed": "tsx scripts/seed-party.ts",
+    "ws-client": "tsx scripts/websocket-client.ts",
+    "smoke": "tsx scripts/sigv4-test.ts"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@aws-crypto/sha256-js": "^6.0.1",
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1192.0",
+    "@aws-sdk/client-dynamodb": "^3.1192.0",
+    "@aws-sdk/client-sfn": "^3.1192.0",
+    "@aws-sdk/credential-provider-node": "^3.973.1",
+    "@aws-sdk/lib-dynamodb": "^3.1192.0",
+    "@smithy/signature-v4": "^5.7.6",
+    "@types/aws-lambda": "^8.10.0",
+    "@types/node": "^22.0.0",
+    "aws-cdk": "^2.1151.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

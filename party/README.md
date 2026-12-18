@@ -1,12 +1,159 @@
-# party/ — live reveal party (account C)
+# `party/` — Live Reveal Party (Project C, Milestone 2)
 
-**Owner:** Prasanna
+**Owner:** Prasanna (`owner=prasanna`, `project=secret-santa`)
 
-The GameLift Realtime server script, the fleet configuration (scales to 0 when idle), the
-`start-party` and `leaderboard` Lambdas behind IAM-auth function URLs, and the leaderboard table.
+## 1. Project Purpose
 
-- Contract: [Party API](../docs/integration-contracts.md#2-party-api--owner-prasanna--used-by-reveal-workflow-unity)
-- Cost rule: scale the fleet to 0, or delete it, after every test session
-- Fallback: a turn-based party over AppSync subscriptions (see [risks](../docs/risks.md))
+`party/` implements the **serverless WebSocket live reveal party** for *Secret Santa: The Game* in AWS Account C, replacing Amazon GameLift (see [docs/party-architecture.md](../docs/party-architecture.md)).
 
-No code yet.
+- **No game servers:** Runs on API Gateway WebSockets, AWS Lambda (Node.js 22, ARM64), AWS Step Functions Standard, and Amazon DynamoDB (`PAY_PER_REQUEST`).
+- **Server-authoritative gameplay:** The server owns the 5 s countdown, 60 s round window, tap cap (`min(n, 6)`), sequence replay checks, 250 ms throttled progress broadcasts, Step Functions finalization, and leaderboard persistence.
+
+### Status Matrix
+
+| Component / Activity | Status |
+| --- | --- |
+| Milestone 1: CDK scaffold, DynamoDB tables, 128-bit token utilities, WebSocket API, `$connect` authorizer, `$connect`/`$disconnect`/`echo`, seed & client scripts | **Merged (`main`, PR #11)** |
+| Milestone 2: `POST /party`, `GET /leaderboard`, `sync`/`start`/`tap` routes, lobby & replay support, Step Functions Standard 60 s timer, finalizer, scoring & badges, SigV4 smoke test, Unity contract | **Implemented & Tested Locally (Mocked AWS)** |
+| TypeScript build (`npm run build`), Vitest suite (`npm test`), CDK strict synth (`npx cdk synth --strict -c region=...`) | **Verified Locally** |
+| Live AWS deployment (`cdk bootstrap` / `cdk deploy`) | **Not Yet Deployed** |
+| Cross-account Account A `<ACCOUNT_A_ROLE_ARN>` binding & Unity `GET /leaderboard` auth path | **Blocked on External Team Decisions** |
+
+## 2. Architecture Overview
+
+```mermaid
+flowchart LR
+  A["Account A Reveal Workflow\n(Step Functions)"] -->|"SigV4 (AWS_IAM)"| PA["POST /party\n(Lambda Function URL)"]
+  PA --> ST[("DynamoDB\nPartyState Table\n(PK, SK, TTL expiresAt)")]
+  U["Unity / Test Clients\n(wss://.../prod?party=...&token=...)"] --> WS["API Gateway WebSocket API\n(prod stage, safe logs)"]
+  WS -->|"$connect REQUEST authorizer"| AU["Authorizer Lambda\n(SHA-256 constant-time)"]
+  AU -->|Get/Query| ST
+  WS -->|"$connect / $disconnect / sync / echo / start / tap"| RT["Route Lambdas"]
+  RT <--> ST
+  RT -->|"StartExecution"| SFN["Step Functions Standard\n(Wait endsAt -> Finalize)"]
+  SFN --> FN["Finalize Lambda"]
+  FN --> ST
+  FN --> LB[("DynamoDB\nLeaderboard Table\n(groupId, userId)")]
+  RT & FN -->|"@connections (<=4 concurrency)"| WS
+  LB -->|"GET /leaderboard (AWS_IAM)"| LBFN["Leaderboard Lambda URL"]
+```
+
+## 3. Directory Structure
+
+```text
+party/
+├── README.md
+├── docs/unity-integration.md              # Implemented WebSocket/Unity contract for Chetan
+├── package.json
+├── tsconfig.json
+├── cdk.json
+├── vitest.config.ts
+├── bin/app.ts                             # CDK entrypoint (Data + Realtime stacks)
+├── lib/
+│   ├── config.ts                          # Stage, region, account, callerRoleArns validation
+│   ├── party-data-stack.ts                # DynamoDB stack & outputs
+│   ├── party-realtime-stack.ts            # WebSocket API, RoundTimer SFN, HttpApi URLs & outputs
+│   └── constructs/
+│       ├── party-state-table.ts
+│       ├── leaderboard-table.ts
+│       ├── websocket-api.ts               # $connect, $disconnect, sync, echo, start, tap
+│       ├── round-timer.ts                 # Step Functions Standard Wait + FinalizeRound
+│       └── party-api.ts                   # AWS_IAM Function URLs + parameterized cross-account policy
+├── lambda/
+│   ├── api/{create-party,get-leaderboard}.ts
+│   ├── authorizer/connect.ts
+│   ├── game/{finalize,scoring}.ts
+│   ├── websocket/{connect,disconnect,echo,start,sync,tap}.ts
+│   ├── shared/{connection-cleanup,dynamodb,responses,types,validation}.ts
+│   └── utils/{broadcast,token-hash,websocket-management}.ts
+├── scripts/{seed-party,websocket-client,sigv4-test}.ts
+└── test/                                  # Vitest unit, mocked integration, and CDK assertion suites
+```
+
+## 4. Party API (`AWS_IAM` Lambda Function URLs)
+
+### `POST /party`
+- **Request:** `{ "groupId": "g-123", "playerIds": ["u-1", "u-2", "u-3"] }` (`1..12` unique valid user IDs)
+- **Response (`200`):**
+  ```json
+  {
+    "gameSessionId": "pty-...",
+    "endpoint": "wss://<api-id>.execute-api.<region>.amazonaws.com/prod",
+    "expiresAt": "2026-12-24T22:00:00.000Z",
+    "playerSessionIds": {
+      "u-1": "<128-bit raw join token>",
+      "u-2": "<128-bit raw join token>"
+    }
+  }
+  ```
+- **Idempotency & Concurrency:** Uses DynamoDB `TransactWriteCommand` (`attribute_not_exists(PK) OR expiresAt <= :nowEpoch`) to prevent duplicate active parties. Retrying while `status = LOBBY` with matching `playerIds` and zero `CONNECTED` players reuses the same `gameSessionId` and issues **new** tokens (callers must use the tokens from the latest response); retries after players connect or start return `409`.
+
+### `GET /leaderboard?groupId=g-123[&limit=50&nextToken=...]`
+- **Response (`200`):** `{ "groupId": "g-123", "entries": [ { "userId": "u-1", "score": 140, "badges": ["fast-unwrapper", "participant"] } ] }`
+- **Ordering:** Sorted deterministically by `score` descending, then `userId` ascending. Never exposes `tokenHash` or `connectionId`.
+- **Unresolved Auth Note:** Both Function URLs enforce `AuthType: AWS_IAM`. `CreatePartyUrl` is intended for Account A's reveal workflow role; `LeaderboardUrl` accepts parameterized `leaderboardCallerRoleArns` until the team confirms whether Unity reads leaderboard via an AppSync proxy or direct IAM.
+
+## 5. Game State Machine, Scoring & Badges
+
+- **Lifecycle States:** `LOBBY` → `RUNNING` (sets `startsAt = now + 5s`, `endsAt = startsAt + 60s`, launches Step Functions Standard `Wait` on `endsAt`) → `FINALIZING` (conditional lock) → `COMPLETED` (writes Leaderboard, broadcasts `results`). Sending `start` from `COMPLETED` resets round scores/seq/timestamps atomically, increments `round`, and launches another round.
+- **Tap Scoring:** Positive integer `n` (`1..1000`), capped server-side via `min(n, 6, ceil(elapsedSec * 24))` (min `1`) so mobile/Wi-Fi jitter is accepted cleanly under a 24 taps/sec ceiling, with atomic DynamoDB `ADD score :taps` and strict monotonic `seq > lastSeq`. Progress broadcasts throttle to `<= 1` per `250 ms`.
+- **Proposed Badge Rules *(Pending Team Approval)*:**
+  - `fast-unwrapper`: top scorer(s) with `score > 0`
+  - `speed-demon`: `score >= 600`
+  - `participant`: `score >= 1`
+  - Configurable via `BadgeConfig` in [lambda/game/scoring.ts](lambda/game/scoring.ts).
+
+## 6. DynamoDB Data Model
+
+### `PartyState` (`SecretSanta-<stage>-Party-State`, `PAY_PER_REQUEST`, TTL `expiresAt`)
+| Item | `PK` | `SK` | Key Attributes |
+| --- | --- | --- | --- |
+| Group → Party | `GROUP#<groupId>` | `PARTY` | `groupId`, `partyId`, `expiresAt` |
+| Party metadata | `PARTY#<partyId>` | `META` | `groupId`, `status`, `round`, `startsAt`, `endsAt`, `startsAtEpochMs`, `endsAtEpochMs`, `lastBroadcastAtMs`, `timerExecutionArn`, `winnerId`, `finalizedAt`, `expiresAt` |
+| Player record | `PARTY#<partyId>` | `PLAYER#<userId>` | `groupId`, `userId`, `tokenHash`, `connectionId`, `connectionStatus`, `score`, `lastSeq`, `lastTapAtMs`, `badges`, `expiresAt` |
+| Connection record | `CONN#<connectionId>` | `META` | `connectionId`, `partyId`, `groupId`, `userId`, `connectionStatus`, `expiresAt` |
+
+### `Leaderboard` (`SecretSanta-<stage>-Party-Leaderboard`, `PAY_PER_REQUEST`)
+- `groupId` (PK), `userId` (SK), `score`, `badges`, `partyId`, `updatedAt`.
+
+## 7. Security & Cross-Account Configuration
+
+- **128-bit join tokens:** `crypto.randomBytes(16)` (`base64url`); only SHA-256 hex digests stored in DynamoDB and checked via `crypto.timingSafeEqual`.
+- **Zero token logging:** Authorizer, route Lambdas, API Gateway stage logs, and Step Functions logs (`includeExecutionData: false`) omit raw tokens, query strings, and payloads.
+- **Cross-account parameters (no hardcoded ARNs, strict role-ARN-only):**
+  - `-c callerRoleArns=<AccountA_RevealRoleArn>` (for `POST /party`, and default for `GET /leaderboard`)
+  - `-c leaderboardCallerRoleArns=<OptionalRoleArn>` (override for `GET /leaderboard`)
+- **Expected ARN format:** `arn:aws:iam::<12-digit-account>:role/<role-name>`
+
+## 8. Commands (Local Build, Tests, Synthesis, Dev Tools)
+
+Run from `party/`:
+
+```powershell
+npm install
+npm run build                                    # tsc --noEmit
+npm test                                         # Vitest unit, mocked integration, and CDK tests
+npx cdk synth --strict -c region=ap-south-1      # Local synthesis (no AWS calls)
+```
+
+### Seed & Multi-User WebSocket Testing (Future Sandbox)
+```powershell
+# Dry-run seed (no AWS writes):
+npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2"
+
+# Explicit sandbox write:
+npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2" --write-aws --table SecretSanta-sandbox-Party-State --region <REGION> --profile <NON_ROOT_PROFILE>
+
+# WebSocket client (run in separate terminals for u-1 and u-2):
+npx tsx scripts/websocket-client.ts --endpoint wss://<api-id>.execute-api.<region>.amazonaws.com/prod --party <partyId> --token <rawToken> --stay-open
+
+# SigV4 Party API smoke test:
+npx tsx scripts/sigv4-test.ts <CreatePartyUrl> <LeaderboardUrl>
+```
+
+## 9. Deployment Prerequisites & Known Limitations
+
+1. **Confirm Account C fixed Region** in `docs/integration-contracts.md`.
+2. **Create non-root IAM user/role** and configure AWS Budgets (\$10 / \$25 / \$50) before `cdk bootstrap` / `cdk deploy`.
+3. **Obtain `<ACCOUNT_A_ROLE_ARN>`** from Deeraj (`backend/reveal/`) and resolve Unity's `GET /leaderboard` auth design with Agneay and Chetan. *(Note: PR #11 and PR #10 are now merged into `main`.)*
+4. **Unity integration:** See [docs/unity-integration.md](docs/unity-integration.md) for Chetan's full client contract.

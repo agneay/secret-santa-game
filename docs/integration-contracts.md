@@ -31,10 +31,9 @@ type Assignment { groupId: ID!, giverId: ID!, receiverId: ID!, receiverName: Str
 type PartyTicket {
   groupId: ID!
   userId: ID!
-  gameSessionId: String!
-  ip: String!
-  port: Int!
-  playerSessionId: String!
+  gameSessionId: String!   # the party ID
+  endpoint: String!        # wss:// URL of the party's WebSocket API (project C)
+  playerSessionId: String! # this player's join token
 }
 
 # A fresh presigned link to the player's own "You drew …" clip. Owner-only.
@@ -74,8 +73,7 @@ input PairInput { a: ID!, b: ID! }
 input PartyTicketInput {
   userId: ID!
   gameSessionId: String!
-  ip: String!
-  port: Int!
+  endpoint: String!
   playerSessionId: String!
 }
 ```
@@ -96,7 +94,7 @@ input PartyTicketInput {
 1. The workflow calls `POST /party` (Party API) and gets a `playerSessionId` for each player.
 2. The workflow calls `openParty` with one ticket per player. The group becomes `REVEALED`.
 3. `onGroupUpdated` tells every member's client that the status changed.
-4. Each client calls `myPartyTicket` to join the GameLift session, and `myVoiceLine` to play its clip.
+4. Each client calls `myPartyTicket` to join the party's WebSocket, and `myVoiceLine` to play its clip.
 
 `myVoiceLine` asks the AI API for a new presigned link on every call, so a link never expires
 before the player opens it. Polly runs only once per player because the clip is cached in S3.
@@ -113,20 +111,26 @@ before the player opens it. Polly runs only once per player because the clip is 
 
 ## 2. Party API — owner: Prasanna · used by: reveal workflow, Unity
 
-Lambda function URLs in account C, `AWS_IAM` auth.
+Lambda function URLs in account C, `AWS_IAM` auth. The party itself runs on an API Gateway
+WebSocket API, not GameLift; see [Party architecture](party-architecture.md).
 
 ```
 POST /party
   request:  { "groupId": "g-123", "playerIds": ["u-1", "u-2", "u-3"] }
-  response: { "gameSessionId": "...", "ip": "1.2.3.4", "port": 1935,
-              "playerSessionIds": { "u-1": "psess-...", "u-2": "psess-..." } }
+  response: { "gameSessionId": "pty-...",
+              "endpoint": "wss://abc123.execute-api.<region>.amazonaws.com/prod",
+              "expiresAt": "2026-12-24T22:00:00Z",
+              "playerSessionIds": { "u-1": "<join token>", "u-2": "<join token>" } }
 
 GET /leaderboard?groupId=g-123
   response: { "groupId": "g-123", "entries": [ { "userId": "u-1", "score": 120, "badges": ["fast-unwrapper"] } ] }
 ```
 
-The workflow passes each player's `playerSessionId` to the `openParty` mutation. Each player
-then reads only their own ticket with `myPartyTicket` (see "Reveal night, end to end" above).
+Calling `POST /party` again for the same `groupId` before anyone connects returns the same
+party with **new** tokens; the caller must use the tokens from the latest response. The workflow passes each player's
+`playerSessionId` to the `openParty` mutation. Each player then reads only their own ticket
+with `myPartyTicket` (see "Reveal night, end to end" above). The WebSocket messages are
+defined in [Party architecture](party-architecture.md#the-websocket-protocol).
 
 ## 3. AI API — owner: Deeraj · used by: `giftIdeas` and `myVoiceLine` resolvers
 
@@ -163,13 +167,34 @@ Agreed `eventType` values (add more by pull request): `app_open`, `sign_in`, `gr
 
 - Each function URL in accounts C and D uses `AuthType: AWS_IAM`.
 - A resource-based policy on each function lets account A's workflow role and
-  `giftIdeas` resolver role call `lambda:InvokeFunctionUrl`.
-- Callers in account A sign their requests with SigV4.
+  `giftIdeas` resolver role call `lambda:InvokeFunctionUrl` (with
+  `lambda:FunctionUrlAuthType = AWS_IAM`) and `lambda:InvokeFunction`. Newer function URLs
+  check both.
+- Callers in account A sign their requests with SigV4, for the callee's Region (see "Regions").
 - No API keys or shared secrets.
 
-## Region
+## Regions
 
-All four accounts use **one AWS Region**. Pick one where GameLift and the chosen Bedrock
-model are both offered. Check in the console on day 1, then write the choice here:
+We can't share one Region. Each of our projects in the new AWS experience is fixed to the
+Region of its owner's contact address, and resources can't be created anywhere else. Each
+owner checks theirs in AWS Settings > View all projects > Overview > Additional info > Region
+and writes it here:
 
-- Region: `__________` (decided on ____)
+| Project | Owner | Region | Confirmed |
+| --- | --- | --- | --- |
+| A (backend) | Agneay | `us-east-1` | 2026-12-17 |
+| B (Unity client and hosting) | Chetan | `__________` | |
+| C (party) | Prasanna | `__________` | |
+| D (AI and reveal) | Deeraj | `ap-southeast-2` | 2026-12-17 |
+
+What this means for the contracts:
+
+- **Calls between projects are HTTPS, so they work across Regions.** Clients and resolvers
+  call the URLs in sections 2 and 3 wherever they run. Nothing is replicated across Regions.
+- **Sign for the callee's Region.** A SigV4 request to a function URL must be signed for the
+  Region in its hostname (`<id>.lambda-url.<region>.on.aws`), not the caller's Region.
+- **Each service lives in its owner's Region.** Check that a service and model you need are
+  offered in your Region on day 1 (API Gateway WebSockets for C, the Bedrock model for D). If one isn't,
+  raise it in the team chat; don't create anything in another Region.
+- **Latency:** A (us-east-1) to D (ap-southeast-2) adds roughly 200 ms per call. That's fine
+  for gift ideas and voice lines. Keep chatty, real-time traffic inside one project.

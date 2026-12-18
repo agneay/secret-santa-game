@@ -1,0 +1,210 @@
+import { App, Tags } from 'aws-cdk-lib';
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { readStageConfig, type Stage } from '../lib/config';
+import { PartyDataStack } from '../lib/party-data-stack';
+import { PartyRealtimeStack } from '../lib/party-realtime-stack';
+
+function synthStage(stage: Stage, extraContext: Record<string, string> = {}) {
+  const app = new App({ context: { stage, region: 'ap-south-1', ...extraContext } });
+  const config = readStageConfig(app);
+  const env = { region: config.region };
+  const data = new PartyDataStack(app, `${config.stackPrefix}-Data`, {
+    env,
+    config,
+    terminationProtection: config.deletionProtection,
+  });
+  const realtime = new PartyRealtimeStack(app, `${config.stackPrefix}-Realtime`, {
+    env,
+    config,
+    partyStateTable: data.partyStateTable,
+    leaderboardTable: data.leaderboardTable,
+  });
+  Tags.of(app).add('project', 'secret-santa');
+  Tags.of(app).add('owner', 'prasanna');
+  Tags.of(app).add('stage', config.stage);
+  return {
+    dataTemplate: Template.fromStack(data),
+    realtimeTemplate: Template.fromStack(realtime),
+  };
+}
+
+let sandboxData: Template;
+let sandboxRealtime: Template;
+let demoData: Template;
+let demoRealtime: Template;
+
+beforeAll(() => {
+  ({ dataTemplate: sandboxData, realtimeTemplate: sandboxRealtime } = synthStage('sandbox', {
+    callerRoleArns: 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
+  }));
+  ({ dataTemplate: demoData, realtimeTemplate: demoRealtime } = synthStage('demo'));
+}, 60_000);
+
+describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
+  it('creates WebSocket API, all 6 routes ($connect, $disconnect, echo, sync, start, tap), REQUEST authorizer, and throttled prod stage', () => {
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Api', {
+      Name: 'SecretSanta-sandbox-Party-WebSocket',
+      ProtocolType: 'WEBSOCKET',
+      RouteSelectionExpression: '$request.body.action',
+    });
+
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Authorizer', {
+      AuthorizerType: 'REQUEST',
+      IdentitySource: ['route.request.querystring.party', 'route.request.querystring.token'],
+    });
+
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+      RouteKey: '$connect',
+      AuthorizationType: 'CUSTOM',
+      AuthorizerId: Match.anyValue(),
+    });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: '$disconnect' });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'echo' });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'sync' });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'start' });
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'tap' });
+
+    sandboxRealtime.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      StageName: 'prod',
+      AutoDeploy: true,
+      DefaultRouteSettings: {
+        ThrottlingRateLimit: 100,
+        ThrottlingBurstLimit: 200,
+      },
+      Tags: {
+        owner: 'prasanna',
+        project: 'secret-santa',
+        stage: 'sandbox',
+      },
+    });
+  });
+
+  it('defines Step Functions Standard round timer and AWS_IAM Function URLs with parameterized cross-account policy', () => {
+    sandboxRealtime.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+      StateMachineName: 'SecretSanta-sandbox-Party-RoundTimer',
+      StateMachineType: 'STANDARD',
+      LoggingConfiguration: {
+        IncludeExecutionData: false,
+        Level: 'ERROR',
+      },
+    });
+
+    // Both Function URLs use AWS_IAM; zero NONE auth Function URLs exist.
+    sandboxRealtime.resourceCountIs('AWS::Lambda::Url', 2);
+    const urls = Object.values(sandboxRealtime.findResources('AWS::Lambda::Url'));
+    for (const u of urls) {
+      expect(u.Properties.AuthType).toBe('AWS_IAM');
+    }
+
+    // Parameterized Account A caller permission exists without wildcard principals.
+    const permissions = Object.values(sandboxRealtime.findResources('AWS::Lambda::Permission'));
+    const crossAccountPermissions = permissions.filter(
+      (p) => p.Properties.Principal === 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
+    );
+    expect(crossAccountPermissions.length).toBe(4); // 2 actions * 2 Function URLs
+    expect(
+      crossAccountPermissions.some(
+        (p) =>
+          p.Properties.Action === 'lambda:InvokeFunctionUrl' &&
+          p.Properties.FunctionUrlAuthType === 'AWS_IAM',
+      ),
+    ).toBe(true);
+    expect(crossAccountPermissions.some((p) => p.Properties.Action === 'lambda:InvokeFunction')).toBe(true);
+    expect(permissions.some((p) => p.Properties.Principal === '*')).toBe(false);
+  });
+
+  it('excludes query strings and tokens from WebSocket access logs', () => {
+    const stages = sandboxRealtime.findResources('AWS::ApiGatewayV2::Stage');
+    const stageValues = Object.values(stages);
+    expect(stageValues).toHaveLength(1);
+    const format = String(stageValues[0].Properties?.AccessLogSettings?.Format ?? '');
+    expect(format).toContain('$context.connectionId');
+    expect(format.toLowerCase()).not.toContain('querystring');
+    expect(format.toLowerCase()).not.toContain('requestpath');
+    expect(format.toLowerCase()).not.toContain('token');
+    expect(format.toLowerCase()).not.toContain('header');
+  });
+
+  it('enforces least-privilege IAM, Node.js 22 ARM64, tags, and zero GameLift/EC2 resources', () => {
+    sandboxRealtime.resourceCountIs('AWS::Lambda::Function', 10);
+    const lambdas = sandboxRealtime.findResources('AWS::Lambda::Function');
+    for (const fn of Object.values(lambdas)) {
+      expect(fn.Properties.Runtime).toBe('nodejs22.x');
+      expect(fn.Properties.Architectures).toEqual(['arm64']);
+      expect(fn.Properties.MemorySize).toBe(256);
+      expect(fn.Properties.Tags).toEqual(
+        expect.arrayContaining([
+          { Key: 'owner', Value: 'prasanna' },
+          { Key: 'project', Value: 'secret-santa' },
+          { Key: 'stage', Value: 'sandbox' },
+        ]),
+      );
+    }
+
+    const policies = Object.entries(sandboxRealtime.findResources('AWS::IAM::Policy'));
+    const actionsFor = (needle: string): string[] => {
+      const policy = policies.find(([logicalId]) => logicalId.includes(needle))?.[1];
+      expect(policy).toBeDefined();
+      return (policy!.Properties.PolicyDocument.Statement as Array<{ Action: string | string[] }>)
+        .flatMap((s) => (Array.isArray(s.Action) ? s.Action : [s.Action]))
+        .sort();
+    };
+
+    expect(actionsFor('AuthorizerFn')).toEqual(['dynamodb:GetItem', 'dynamodb:Query']);
+    expect(actionsFor('EchoFn')).toEqual([
+      'dynamodb:DeleteItem',
+      'dynamodb:GetItem',
+      'dynamodb:UpdateItem',
+      'execute-api:ManageConnections',
+    ]);
+    expect(actionsFor('SyncFn')).toEqual([
+      'dynamodb:DeleteItem',
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+      'execute-api:ManageConnections',
+    ]);
+    expect(actionsFor('CreatePartyFn')).toEqual([
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+    ]);
+    expect(actionsFor('LeaderboardFn')).toEqual(['dynamodb:Query']);
+
+    // Zero GameLift or EC2 resources across sandbox and demo stacks.
+    for (const tpl of [sandboxData, sandboxRealtime, demoData, demoRealtime]) {
+      const types = Object.values(tpl.toJSON().Resources ?? {}).map((r: unknown) => (r as { Type: string }).Type);
+      expect(types.some((t) => t.startsWith('AWS::GameLift::'))).toBe(false);
+      expect(types.some((t) => t.startsWith('AWS::EC2::'))).toBe(false);
+    }
+  });
+
+  it('applies 7-day destroyable logs in sandbox and 30-day retained logs + tags in demo', () => {
+    // 10 Lambdas + 1 WebSocket access log group + 1 Step Functions log group = 12 LogGroups.
+    const sandboxLogs = Object.values(sandboxRealtime.findResources('AWS::Logs::LogGroup'));
+    expect(sandboxLogs).toHaveLength(12);
+    for (const lg of sandboxLogs) {
+      expect(lg.DeletionPolicy).toBe('Delete');
+      expect(lg.Properties.RetentionInDays).toBe(7);
+    }
+
+    const demoLogs = Object.values(demoRealtime.findResources('AWS::Logs::LogGroup'));
+    expect(demoLogs).toHaveLength(12);
+    for (const lg of demoLogs) {
+      expect(lg.DeletionPolicy).toBe('Retain');
+      expect(lg.Properties.RetentionInDays).toBe(30);
+    }
+
+    demoRealtime.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      StageName: 'prod',
+      Tags: {
+        owner: 'prasanna',
+        project: 'secret-santa',
+        stage: 'demo',
+      },
+    });
+  });
+});
