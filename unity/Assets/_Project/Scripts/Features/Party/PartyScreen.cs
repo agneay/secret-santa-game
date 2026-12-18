@@ -37,6 +37,7 @@ namespace SecretSanta.Features.Party
         int _pendingTaps;
         float _tapTimer;
         bool _recordedFinish;
+        string _groupLeaderboardText;
 
         async void Awake()
         {
@@ -196,7 +197,9 @@ namespace SecretSanta.Features.Party
             }
             else
             {
-                lb.Append("Scores will appear once the round begins.");
+                lb.Append(string.IsNullOrEmpty(_groupLeaderboardText)
+                    ? "Scores will appear once the round begins."
+                    : _groupLeaderboardText);
             }
             leaderboardText.text = lb.ToString().TrimEnd();
             UpdateTimerLabel();
@@ -216,7 +219,9 @@ namespace SecretSanta.Features.Party
                     var badges = e.badges != null && e.badges.Count > 0 ? $"  [{string.Join(", ", e.badges)}]" : "";
                     sb.AppendLine($"{i + 1}. {e.displayName} — {e.score} pts{badges}");
                 }
-                leaderboardText.text = sb.ToString().TrimEnd();
+                _groupLeaderboardText = sb.ToString().TrimEnd();
+                if (_client.State != PartyState.Running && _client.Scores.Count == 0)
+                    leaderboardText.text = _groupLeaderboardText;
             }
             catch (Exception e)
             {
