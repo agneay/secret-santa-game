@@ -5,7 +5,8 @@
 The Step Functions workflow that turns a `DRAWN` group into a live reveal: it warms each
 player's Santa voice clip, opens the party and hands every player their ticket through the
 IAM-only `openParty` mutation. **Scheduled:** it starts by itself when a group's `revealAt` arrives.
-Push notifications come next; the party can be mocked.
+When the party opens, Android players get a push notification; everyone else gets the in-game
+alert from `onGroupUpdated`. The party can be mocked.
 
 ```
 {"groupId":"g-123"}
@@ -15,6 +16,8 @@ LoadGroup ── group REVEALED? ──yes──▶ NothingToDo
 WarmVoices   Map, ≤5 at a time: POST /voice per player (account D). Best effort
    │
 OpenParty    POST /party (project C, or a mock) → openParty mutation → group REVEALED
+   │ opened by this run? (a retry that found it REVEALED doesn't push twice)
+NotifyPlayers  SNS push to every player's Android devices. Best effort
    │
 PartyOpen
 ```
@@ -50,6 +53,54 @@ within about a minute of `revealAt`. No change to the Groups table or `setReveal
 - The tick reads only `id`, `status` and `revealAt`, logs counts only, and can do nothing but
   scan Groups and start this one workflow. `RevealTickErrorsAlarm` fires if it keeps failing.
 
+## Push notifications (Android through Firebase)
+
+- **In-game alert first:** `openParty` already fires `onGroupUpdated` with `status: REVEALED`, so
+  every open client (WebGL, iOS, Android) learns about the reveal without push. Push is for phones
+  where the game is closed.
+- **NotifyPlayers** sends *"Your Secret Santa reveal is live! 🎅 — <group>: open the game to find out
+  who you drew."* with data `{type: "reveal", groupId}`. It never names who drew whom. Uninstalled
+  devices are forgotten; any other failure is logged by type and skipped.
+- **Devices** are stored in the `PushEndpoints` table (`userId`, a hash of the token, the SNS
+  endpoint ARN), written only by `registerPushToken` with the caller's own user ID.
+- **The Firebase key** lives in the `FcmSecretName` secret. The SNS platform application (FCM HTTP
+  v1) is created from it on first use. Until the secret holds a service-account key, push quietly
+  skips and `registerPushToken` returns `false`.
+
+### Setup (once)
+
+1. **Deeraj:** create a Firebase project (console.firebase.google.com), add an **Android app** with
+   the game's package name, then *Project settings → Service accounts → Generate new private key*.
+   Give `google-services.json` (from the Android app) to Chetan. The private key JSON goes only into
+   the secret below.
+2. **Agneay (project A):** deploy, then in the Secrets Manager console open the `FcmSecretName`
+   secret, choose *Retrieve secret value → Edit → Plaintext*, and paste the whole service-account
+   JSON. Never put it in Git, a terminal or chat.
+3. **Contract:** add the mutation below to the schema (by PR, per the contract rules), then deploy
+   with `-c pushRegistration=true` so the resolver is attached.
+
+### Proposed contract change (needs approval)
+
+```graphql
+type Mutation {
+  # Registers the caller's Android device for push. Cognito users only. Returns false while
+  # push isn't set up, so the client can fall back to in-game alerts quietly.
+  registerPushToken(token: String!): Boolean!
+}
+```
+
+### Unity (Chetan)
+
+1. Add the Firebase Unity SDK (Cloud Messaging) and the `google-services.json` from Deeraj.
+2. After sign-in, get the token and register it, and again whenever it refreshes:
+   ```csharp
+   Firebase.Messaging.FirebaseMessaging.TokenReceived += async (_, e) => await Gql.Mutate(
+       "mutation R($t: String!) { registerPushToken(token: $t) }", new { t = e.Token });
+   ```
+3. Create an Android notification channel with ID `reveal` (high importance).
+4. When a notification with `data.type == "reveal"` opens the app, go to that `groupId`'s reveal.
+5. WebGL and iOS: skip registration; the `onGroupUpdated` alert covers them.
+
 ## Plugging it into the CDK app (Agneay)
 
 1. In `lib/api-stack.ts`, expose the API (and optionally the alarm topic):
@@ -81,6 +132,7 @@ Reuses `aiBaseUrl` and `aiAccountId` from the backend config. Adds:
 | Key | Meaning |
 | --- | --- |
 | `partyBaseUrl` | Prasanna's Party API function URL. Empty: a mocked `POST /party` (contract shape, `wss://` endpoint), **sandbox only**: synth fails in the `demo` stage without it, so real groups never reveal into a mock party |
+| `pushRegistration` | `true` attaches `Mutation.registerPushToken` to the game API. Set it only once the schema has the field. Default: off |
 | `revealTick` | `false` creates the every-minute schedule disabled. Default: enabled |
 | `partyAccountId` | Project C's 12-digit ID; required with `partyBaseUrl`. The Region to sign for (ap-south-1) is read from the URL |
 
@@ -109,5 +161,4 @@ npx cdk synth --strict --app "npx tsx reveal/app.ts"  # stand-alone synth with p
 
 ## Next versions
 
-- A wishlist nudge before the draw (the schema has no wishlist deadline yet; it'll come with push)
-- SNS mobile push through Firebase (server key in Secrets Manager), with in-game alerts as the fallback
+- A wishlist nudge before the draw, by push. The schema has no wishlist deadline yet, so this needs a contract decision first

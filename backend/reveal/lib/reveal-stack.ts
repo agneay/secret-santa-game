@@ -4,15 +4,20 @@
  *   LoadGroup ─▶ AlreadyRevealed? ─yes─▶ Done
  *                     │no
  *                     ▼
- *   WarmVoices (Map, ≤5 at a time, best effort) ─▶ OpenParty (POST /party + openParty) ─▶ Done
+ *   WarmVoices (Map, ≤5 at a time, best effort) ─▶ OpenParty (POST /party + openParty)
+ *     ─▶ opened now? ─▶ NotifyPlayers (Android push, best effort) ─▶ Done
  *
  * Any hard failure ends in RevealFailed and raises an alarm. openParty is one transaction,
  * so a failed run leaves the group DRAWN and the workflow can simply run again.
  * RevealTick (EventBridge Scheduler, every minute) starts the workflow for each DRAWN group
- * whose revealAt has arrived. Push comes next.
+ * whose revealAt has arrived. Players without push get the in-game alert: openParty fires
+ * onGroupUpdated with status REVEALED.
  */
 import * as path from 'path';
-import { CfnOutput, Duration, RemovalPolicy, Stack, StackProps, Tags } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Fn, RemovalPolicy, Stack, StackProps, Tags } from 'aws-cdk-lib';
+import { GraphqlApi } from 'aws-cdk-lib/aws-appsync';
+import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import { ManagedPolicy, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
@@ -34,6 +39,7 @@ import {
   Succeed,
 } from 'aws-cdk-lib/aws-stepfunctions';
 import { LambdaInvoke } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { TaskInput } from 'aws-cdk-lib/aws-stepfunctions';
 import { Schedule, ScheduleExpression } from 'aws-cdk-lib/aws-scheduler';
 import { LambdaInvoke as ScheduleLambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
 import { Construct } from 'constructs';
@@ -155,16 +161,37 @@ export class RevealStack extends Stack {
 
     const open = new LambdaInvoke(this, 'OpenParty', {
       lambdaFunction: partyFn,
+      resultPath: '$.party', // keep groupId and playerIds for NotifyPlayers
       payloadResponseOnly: true,
       retryOnServiceExceptions: true,
     });
     open.addRetry({ errors: ['UpstreamError', 'InvalidPartyResponse', 'States.Timeout'], maxAttempts: 3, interval: Duration.seconds(3), backoffRate: 2 });
     open.addCatch(failed, { resultPath: '$.error' });
 
+    // ---------- Push (Android through SNS + Firebase) ----------
+    const push = this.addPush(props, env.GROUPS_TABLE);
+    const notify = new LambdaInvoke(this, 'NotifyPlayers', {
+      lambdaFunction: push.notifyFn,
+      payload: TaskInput.fromObject({ 'groupId.$': '$.groupId', 'playerIds.$': '$.playerIds' }),
+      payloadResponseOnly: true,
+      retryOnServiceExceptions: true,
+      resultPath: JsonPath.DISCARD,
+    });
+    // Best effort: the party is already open and everyone got the in-game alert.
+    notify.addCatch(new Pass(this, 'PushSkipped'), { resultPath: JsonPath.DISCARD });
+    const partyOpen = new Succeed(this, 'PartyOpen');
+
     const definition = load.next(
       new Choice(this, 'AlreadyRevealed?')
         .when(Condition.booleanEquals('$.alreadyRevealed', true), new Succeed(this, 'NothingToDo'))
-        .otherwise(warmAll.next(open).next(new Succeed(this, 'PartyOpen'))),
+        .otherwise(
+          warmAll.next(open).next(
+            new Choice(this, 'OpenedNow?')
+              // A retry that found the group already REVEALED doesn't push twice.
+              .when(Condition.booleanEquals('$.party.opened', true), notify.next(partyOpen))
+              .otherwise(partyOpen),
+          ),
+        ),
     );
 
     this.stateMachine = new StateMachine(this, 'RevealWorkflow', {
@@ -228,5 +255,74 @@ export class RevealStack extends Stack {
     out('RevealPartyMode', party.partyBaseUrl ? 'live' : 'mock', 'Whether OpenParty calls the real Party API');
     out('RevealTickState', tickEnabled ? 'enabled (every minute)' : 'disabled', 'Starts reveals automatically at revealAt');
     out('RevealVoiceMode', config.aiBaseUrl ? 'live' : 'mock', 'Whether WarmVoices calls the AI API');
+  }
+
+  /**
+   * Push pieces: the Firebase key's secret, the PushEndpoints table, the NotifyPlayers Lambda and
+   * the registerPushToken resolver Lambda. With -c pushRegistration=true (once the mutation is in
+   * the schema) it also attaches the resolver to the game API.
+   */
+  private addPush(props: RevealStackProps, groupsTable: string) {
+    const appName = `secret-santa-${props.config.stage}`;
+    const fcmKey = new Secret(this, 'FcmServiceAccountKey', {
+      description: 'Firebase service-account JSON for Android push. Paste it in the console; never commit it.',
+      removalPolicy: props.config.removalPolicy,
+    });
+    const endpoints = new Table(this, 'PushEndpoints', {
+      partitionKey: { name: 'userId', type: AttributeType.STRING },
+      sortKey: { name: 'deviceKey', type: AttributeType.STRING },
+      billingMode: BillingMode.PAY_PER_REQUEST,
+      removalPolicy: props.config.removalPolicy,
+    });
+
+    const pushRole = new Role(this, 'PushRole', {
+      assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
+      managedPolicies: [ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole')],
+      description: 'Reveal-night push: registers Android devices and sends the reveal notification',
+    });
+    fcmKey.grantRead(pushRole);
+    endpoints.grantReadWriteData(pushRole);
+    props.tables.groups.grantReadData(pushRole);
+    pushRole.addToPolicy(new PolicyStatement({ actions: ['sns:ListPlatformApplications'], resources: ['*'] }));
+    const appArn = `arn:aws:sns:${this.region}:${this.account}:app/GCM/${appName}`;
+    pushRole.addToPolicy(new PolicyStatement({ actions: ['sns:CreatePlatformApplication'], resources: [appArn] }));
+    pushRole.addToPolicy(new PolicyStatement({ actions: ['sns:CreatePlatformEndpoint'], resources: [appArn] }));
+    pushRole.addToPolicy(
+      new PolicyStatement({
+        actions: ['sns:Publish', 'sns:SetEndpointAttributes'],
+        resources: [`arn:aws:sns:${this.region}:${this.account}:endpoint/GCM/${appName}/*`],
+      }),
+    );
+
+    const pushEnv = { GROUPS_TABLE: groupsTable, PUSH_ENDPOINTS_TABLE: endpoints.tableName, FCM_SECRET_ARN: fcmKey.secretArn, PUSH_APP_NAME: appName };
+    const pushFn = (name: string, file: string) =>
+      new NodejsFunction(this, name, {
+        entry: path.join(LAMBDAS, file),
+        runtime: Runtime.NODEJS_22_X,
+        architecture: Architecture.ARM_64,
+        memorySize: 256,
+        timeout: Duration.seconds(30),
+        role: pushRole,
+        environment: pushEnv,
+        logGroup: new LogGroup(this, `${name}Logs`, { retention: RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }),
+        bundling: { minify: true, sourceMap: true, target: 'node22' },
+      });
+    const notifyFn = pushFn('NotifyPlayersFn', 'notify-players.ts');
+    const registerFn = pushFn('RegisterPushFn', 'register-push.ts');
+
+    const attach = String(this.node.tryGetContext('pushRegistration') ?? '').trim() === 'true';
+    if (attach) {
+      // arn:aws:appsync:<region>:<account>:apis/<apiId>
+      const graphqlApiId = Fn.select(1, Fn.split('apis/', props.graphqlApiArn));
+      const api = GraphqlApi.fromGraphqlApiAttributes(this, 'GameApi', { graphqlApiId, graphqlApiArn: props.graphqlApiArn });
+      api.addLambdaDataSource('RegisterPushSource', registerFn).createResolver('RegisterPushResolver', {
+        typeName: 'Mutation',
+        fieldName: 'registerPushToken',
+      });
+    }
+
+    new CfnOutput(this, 'FcmSecretName', { value: fcmKey.secretName, description: 'Paste the Firebase service-account JSON here' });
+    new CfnOutput(this, 'PushRegistration', { value: attach ? 'attached to Mutation.registerPushToken' : 'not attached (-c pushRegistration=true)' });
+    return { notifyFn, registerFn };
   }
 }
