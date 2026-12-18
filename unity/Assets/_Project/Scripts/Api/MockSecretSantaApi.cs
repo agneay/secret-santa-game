@@ -239,6 +239,19 @@ namespace SecretSanta.Api
             return Copy(group);
         }
 
+        public async Task<Group> SetAvatarAsync(string groupId, string avatarKey)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (!Ui.AvatarCatalog.IsValidKey(avatarKey))
+                throw new ApiException($"Unknown avatar '{avatarKey}'.", "InvalidAvatar");
+            var member = group.FindMember(me);
+            if (member != null) member.avatarKey = avatarKey;
+            Publish(group);
+            return Copy(group);
+        }
+
         public async Task<Assignment> MyAssignmentAsync(string groupId)
         {
             await MainThread.Delay(Latency);
@@ -274,6 +287,20 @@ namespace SecretSanta.Api
                 url = "",
                 expiresAt = DateTime.UtcNow.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ssZ")
             };
+        }
+
+        public async Task<List<LeaderboardEntry>> LeaderboardAsync(string groupId)
+        {
+            await MainThread.Delay(Latency);
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            return group.members.Select((m, idx) => new LeaderboardEntry
+            {
+                userId = m.userId,
+                displayName = m.displayName,
+                score = idx == 0 ? 120 : 80,
+                badges = idx == 0 ? new List<string> { "fast-unwrapper", "participant" } : new List<string> { "participant" }
+            }).ToList();
         }
 
         /// <summary>Simulates Step Functions opening reveal night in mock mode.</summary>

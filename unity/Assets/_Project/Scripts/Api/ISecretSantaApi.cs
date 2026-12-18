@@ -28,10 +28,12 @@ namespace SecretSanta.Api
         Task<Group> DropOutAsync(string groupId);
         Task<Group> SetOffLimitsAsync(string groupId, IReadOnlyList<Pair> pairs);
         Task<Group> SetRevealAtAsync(string groupId, string revealAtIso);
+        Task<Group> SetAvatarAsync(string groupId, string avatarKey);
 
         Task<Assignment> MyAssignmentAsync(string groupId);
         Task<PartyTicket> MyPartyTicketAsync(string groupId);
         Task<VoiceLine> MyVoiceLineAsync(string groupId);
+        Task<List<LeaderboardEntry>> LeaderboardAsync(string groupId);
 
         /// <summary>
         /// onGroupUpdated(groupId). onUpdate runs on the main thread with the new group.

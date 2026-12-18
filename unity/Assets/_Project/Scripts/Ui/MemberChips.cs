@@ -19,7 +19,7 @@ namespace SecretSanta.Ui
         public static readonly Color YouTag = new Color(0.45f, 0.8f, 1f, 0.85f);
 
         public static GameObject Create(Transform parent, string displayName, string detail,
-            (string text, Color colour)[] tags, bool highlight)
+            (string text, Color colour)[] tags, bool highlight, string avatarKey = null)
         {
             var row = new GameObject("Member " + displayName, typeof(RectTransform), typeof(Image),
                 typeof(HorizontalLayoutGroup), typeof(LayoutElement));
@@ -40,24 +40,36 @@ namespace SecretSanta.Ui
             var le = row.GetComponent<LayoutElement>();
             le.minHeight = le.preferredHeight = 62f;
 
-            // avatar
+            // avatar (preset sprite or preset badge, falling back to initials if null/unknown)
+            var preset = AvatarCatalog.Find(avatarKey);
+            var avatarSprite = preset != null ? AvatarCatalog.LoadSprite(avatarKey) : null;
+
             var avatar = new GameObject("Avatar", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             avatar.transform.SetParent(row.transform, false);
             var avatarImage = avatar.GetComponent<Image>();
-            avatarImage.color = ColourFor(displayName);
+            avatarImage.color = avatarSprite != null ? Color.white : (preset?.Color ?? ColourFor(displayName));
+            if (avatarSprite != null)
+            {
+                avatarImage.sprite = avatarSprite;
+                avatarImage.preserveAspect = true;
+            }
             avatarImage.raycastTarget = false;
             var circle = avatar.AddComponent<RoundedImage>();
             circle.radius = 23f;
-            circle.Apply();
+            if (avatarSprite == null) circle.Apply();
             var ale = avatar.GetComponent<LayoutElement>();
             ale.minWidth = ale.preferredWidth = 46f;
             ale.minHeight = ale.preferredHeight = 46f;
-            var initial = NewText("Initial", avatar.transform, Initial(displayName), 24, UiFonts.Display,
-                Color.white, TextAnchor.MiddleCenter);
-            var irt = initial.rectTransform;
-            irt.anchorMin = Vector2.zero;
-            irt.anchorMax = Vector2.one;
-            irt.offsetMin = irt.offsetMax = Vector2.zero;
+            if (avatarSprite == null)
+            {
+                var badgeText = preset?.Code ?? Initial(displayName);
+                var initial = NewText("Initial", avatar.transform, badgeText, preset != null ? 18 : 24, UiFonts.Display,
+                    Color.white, TextAnchor.MiddleCenter);
+                var irt = initial.rectTransform;
+                irt.anchorMin = Vector2.zero;
+                irt.anchorMax = Vector2.one;
+                irt.offsetMin = irt.offsetMax = Vector2.zero;
+            }
 
             // name
             var name = NewText("Name", row.transform, displayName + detail, 24, UiFonts.Bold, UiPalette.Snow,

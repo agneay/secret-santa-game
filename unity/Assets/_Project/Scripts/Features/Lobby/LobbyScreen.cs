@@ -66,6 +66,7 @@ namespace SecretSanta.Features.Lobby
         public Button runDrawButton;
         public Button openRevealButton;
         public Button dropOutButton;
+        public Button avatarButton;
 
         [Header("Status")]
         public Text statusText;
@@ -121,6 +122,7 @@ namespace SecretSanta.Features.Lobby
             if (runDrawButton != null) runDrawButton.onClick.AddListener(OnRunDraw);
             if (openRevealButton != null) openRevealButton.onClick.AddListener(OnOpenReveal);
             if (dropOutButton != null) dropOutButton.onClick.AddListener(OnDropOut);
+            if (avatarButton != null) avatarButton.onClick.AddListener(OnCycleAvatar);
 
             OnLiveChanged(_api.IsLive);
             ShowGroup(null);
@@ -355,6 +357,28 @@ namespace SecretSanta.Features.Lobby
                 dropOutButton.gameObject.SetActive(group.status != GroupStatus.REVEALED);
                 dropOutButton.interactable = _busy == 0;
             }
+            if (avatarButton != null)
+            {
+                var myMember = group.FindMember(me);
+                var preset = Ui.AvatarCatalog.Find(myMember?.avatarKey);
+                var lbl = avatarButton.GetComponentInChildren<Text>();
+                if (lbl != null) lbl.text = preset != null ? $"Avatar: {preset.Value.Label}" : "Pick avatar";
+                avatarButton.interactable = _busy == 0;
+            }
+        }
+
+        async void OnCycleAvatar()
+        {
+            if (_selected == null) return;
+            var groupId = _selected.id;
+            var current = _selected.FindMember(AuthSession.UserId)?.avatarKey;
+            var next = Ui.AvatarCatalog.NextKey(current);
+            await Run($"Setting avatar ({Ui.AvatarCatalog.Find(next)?.Label})…", async () =>
+            {
+                var updated = await _api.SetAvatarAsync(groupId, next);
+                OnGroupUpdated(updated);
+                SetStatus($"Avatar updated to {Ui.AvatarCatalog.Find(next)?.Label}.", false);
+            });
         }
 
         async void OnRunDraw()
@@ -523,9 +547,11 @@ namespace SecretSanta.Features.Lobby
                 var tags = new List<(string, Color)>();
                 if (m.userId == me) tags.Add(("you", MemberChips.YouTag));
                 if (m.userId == group.organiserId) tags.Add(("organiser", MemberChips.OrganiserTag));
+                var avatarPreset = Ui.AvatarCatalog.Find(m.avatarKey);
+                if (avatarPreset != null) tags.Add((avatarPreset.Value.Label, avatarPreset.Value.Color));
                 var city = string.IsNullOrEmpty(m.city) ? "" : $"  ·  {m.city}";
                 var highlight = query.Length > 0 && (m.displayName ?? "").ToLowerInvariant().Contains(query);
-                var chip = MemberChips.Create(parent, m.displayName ?? "?", city, tags.ToArray(), highlight);
+                var chip = MemberChips.Create(parent, m.displayName ?? "?", city, tags.ToArray(), highlight, m.avatarKey);
                 _memberChips.Add(chip);
 
                 var isNew = !firstLook && !seen.Contains(m.userId);

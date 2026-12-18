@@ -78,6 +78,7 @@ namespace SecretSanta.Features.Party
                     ? "Connected to mock party (3 simulated players)."
                     : "Connected to live party!";
                 _client.Connect(ticket);
+                await LoadGroupLeaderboardAsync();
             }
             catch (Exception e)
             {
@@ -199,6 +200,28 @@ namespace SecretSanta.Features.Party
             }
             leaderboardText.text = lb.ToString().TrimEnd();
             UpdateTimerLabel();
+        }
+
+        async System.Threading.Tasks.Task LoadGroupLeaderboardAsync()
+        {
+            if (_api == null || _group == null) return;
+            try
+            {
+                var entries = await _api.LeaderboardAsync(_group.id);
+                if (entries == null || entries.Count == 0 || _client.State == PartyState.Running) return;
+                var sb = new StringBuilder("Group Leaderboard (all rounds)\n");
+                for (var i = 0; i < entries.Count; i++)
+                {
+                    var e = entries[i];
+                    var badges = e.badges != null && e.badges.Count > 0 ? $"  [{string.Join(", ", e.badges)}]" : "";
+                    sb.AppendLine($"{i + 1}. {e.displayName} — {e.score} pts{badges}");
+                }
+                leaderboardText.text = sb.ToString().TrimEnd();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Party] Leaderboard fetch failed: " + e.Message);
+            }
         }
 
         string DisplayNameFor(string userId)

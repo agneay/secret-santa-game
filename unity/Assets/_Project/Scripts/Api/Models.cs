@@ -98,4 +98,15 @@ namespace SecretSanta.Api
 
         [Preserve] public VoiceLine() { }
     }
+
+    [Preserve]
+    public sealed class LeaderboardEntry
+    {
+        public string userId;
+        public string displayName;
+        public int score;
+        public List<string> badges = new List<string>();
+
+        [Preserve] public LeaderboardEntry() { }
+    }
 }

@@ -263,6 +263,7 @@ namespace SecretSanta.EditorTools
             screen.runDrawButton = Btn("RunDraw", drawRow.transform, "Run draw", look: ButtonLook.Gold);
             screen.openRevealButton = Btn("OpenReveal", drawRow.transform, "Open reveal", look: ButtonLook.Berry);
             screen.openRevealButton.gameObject.AddComponent<Pulse>();
+            screen.avatarButton = Btn("Avatar", drawRow.transform, "Pick avatar", look: ButtonLook.Ice);
             screen.dropOutButton = Btn("DropOut", drawRow.transform, "Drop out", look: ButtonLook.Danger);
 
             var columns = Row("Columns", detail.transform, 980f, 22);
