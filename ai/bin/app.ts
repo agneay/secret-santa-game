@@ -18,6 +18,10 @@ new AiStack(app, `SecretSanta-${stage}-Ai`, {
   voiceId: ctx('voiceId') || 'Matthew',
   geminiFallback: ctx('geminiFallback') === 'true',
   geminiModel: ctx('geminiModel') || 'gemini-3.5-flash-lite',
+  corsOrigins: ctx('corsOrigins').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean).map((o) => {
+    if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(o)) throw new Error(`corsOrigins: "${o}" must be an https:// origin with no path`);
+    return o;
+  }),
   callerAccountId: ctx('callerAccountId'),
   callerRoleArns: ctx('callerRoleArns').split(',').map((s) => s.trim()).filter(Boolean),
   description: 'Secret Santa: AI API (POST /ideas with Bedrock, POST /voice with Polly), IAM-auth function URL',
