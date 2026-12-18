@@ -183,7 +183,7 @@ and writes it here:
 | Project | Owner | Region | Confirmed |
 | --- | --- | --- | --- |
 | A (backend) | Agneay | `us-east-1` | 2026-12-17 |
-| B (Unity client and hosting) | Chetan | `__________` | |
+| B (Unity client and hosting) | Chetan | `us-east-1` | 2026-12-18 |
 | C (party) | Prasanna | `__________` | |
 | D (AI and reveal) | Deeraj | `ap-southeast-2` | 2026-12-17 |
 
