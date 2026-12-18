@@ -5,6 +5,7 @@ import { readStageConfig } from '../lib/config';
 
 const origRegion = process.env.CDK_DEFAULT_REGION;
 const origAccount = process.env.CDK_DEFAULT_ACCOUNT;
+const BOUNDARY_ARN = 'arn:aws:iam::123456789012:policy/SecretSantaPartyRuntimeBoundary';
 
 afterEach(() => {
   if (origRegion === undefined) delete process.env.CDK_DEFAULT_REGION;
@@ -14,8 +15,14 @@ afterEach(() => {
 });
 
 describe('readStageConfig', () => {
-  it('parses a valid sandbox configuration', () => {
-    const app = new App({ context: { stage: 'sandbox', region: 'ap-south-1' } });
+  it('parses a valid hardened sandbox configuration with permissionsBoundaryArn', () => {
+    const app = new App({
+      context: {
+        stage: 'sandbox',
+        region: 'ap-south-1',
+        permissionsBoundaryArn: BOUNDARY_ARN,
+      },
+    });
     const cfg = readStageConfig(app);
     expect(cfg).toEqual({
       stage: 'sandbox',
@@ -25,7 +32,8 @@ describe('readStageConfig', () => {
       mock: false,
       callerRoleArns: [],
       leaderboardCallerRoleArns: [],
-      permissionsBoundaryArn: undefined,
+      permissionsBoundaryArn: BOUNDARY_ARN,
+      allowUnboundedSandbox: false,
       stackPrefix: 'SecretSanta-sandbox-Party',
       removalPolicy: RemovalPolicy.DESTROY,
       deletionProtection: false,
@@ -33,10 +41,59 @@ describe('readStageConfig', () => {
     });
   });
 
-  it('parses a valid demo configuration with account ID, cross-account role ARNs, and permissions boundary ARN', () => {
+  it('fails closed when permissionsBoundaryArn is missing in sandbox or demo, and allows explicit sandbox opt-in only', () => {
+    expect(() =>
+      readStageConfig(new App({ context: { stage: 'sandbox', region: 'ap-south-1' } })),
+    ).toThrow(/Missing IAM permissions boundary ARN/);
+
+    expect(() =>
+      readStageConfig(new App({ context: { stage: 'demo', region: 'ap-south-1' } })),
+    ).toThrow(/Missing IAM permissions boundary ARN for stage "demo"/);
+
+    // Explicit opt-in works strictly for sandbox:
+    const unboundedSandbox = readStageConfig(
+      new App({
+        context: {
+          stage: 'sandbox',
+          region: 'ap-south-1',
+          allowUnboundedSandbox: 'true',
+        },
+      }),
+    );
+    expect(unboundedSandbox.permissionsBoundaryArn).toBeUndefined();
+    expect(unboundedSandbox.allowUnboundedSandbox).toBe(true);
+
+    // Demo stage ALWAYS prohibits allowUnboundedSandbox=true (even if boundary ARN is also set):
+    expect(() =>
+      readStageConfig(
+        new App({
+          context: {
+            stage: 'demo',
+            region: 'ap-south-1',
+            allowUnboundedSandbox: 'true',
+          },
+        }),
+      ),
+    ).toThrow(/Unbounded IAM mode.*prohibited for stage "demo"/);
+
+    expect(() =>
+      readStageConfig(
+        new App({
+          context: {
+            stage: 'demo',
+            region: 'ap-south-1',
+            permissionsBoundaryArn: BOUNDARY_ARN,
+            allowUnboundedSandbox: 'true',
+          },
+        }),
+      ),
+    ).toThrow(/Unbounded IAM mode.*prohibited for stage "demo"/);
+  });
+
+  it('parses a valid demo configuration with matching account ID, cross-account role ARNs, and pathed boundary ARN', () => {
     const roleA = 'arn:aws:iam::111122223333:role/RevealWorkflowRole';
-    const roleB = 'arn:aws:iam::444455556666:role/AppSyncLeaderboardRole';
-    const boundaryArn = 'arn:aws:iam::123456789012:policy/SecretSantaPartyRuntimeBoundary';
+    const roleB = 'arn:aws:iam::444455556666:role/team/AppSyncLeaderboardRole';
+    const pathedBoundary = 'arn:aws:iam::123456789012:policy/secret-santa/RuntimeBoundary';
     const app = new App({
       context: {
         stage: 'demo',
@@ -45,7 +102,7 @@ describe('readStageConfig', () => {
         mock: 'true',
         callerRoleArns: roleA,
         leaderboardCallerRoleArns: roleB,
-        permissionsBoundaryArn: boundaryArn,
+        permissionsBoundaryArn: pathedBoundary,
       },
     });
     const cfg = readStageConfig(app);
@@ -57,7 +114,8 @@ describe('readStageConfig', () => {
       mock: true,
       callerRoleArns: [roleA],
       leaderboardCallerRoleArns: [roleB],
-      permissionsBoundaryArn: boundaryArn,
+      permissionsBoundaryArn: pathedBoundary,
+      allowUnboundedSandbox: false,
       stackPrefix: 'SecretSanta-demo-Party',
       removalPolicy: RemovalPolicy.RETAIN,
       deletionProtection: true,
@@ -65,54 +123,77 @@ describe('readStageConfig', () => {
     });
   });
 
-  it('fails safely when region is missing and never defaults to us-east-1', () => {
+  it('fails safely when region is missing and rejects unsupported stages', () => {
     delete process.env.CDK_DEFAULT_REGION;
-    const app = new App({ context: { stage: 'sandbox' } });
-    expect(() => readStageConfig(app)).toThrow(/Missing AWS region/);
+    expect(() =>
+      readStageConfig(
+        new App({ context: { stage: 'sandbox', permissionsBoundaryArn: BOUNDARY_ARN } }),
+      ),
+    ).toThrow(/Missing AWS region/);
+
+    expect(() =>
+      readStageConfig(
+        new App({ context: { stage: 'prod', region: 'ap-south-1', permissionsBoundaryArn: BOUNDARY_ARN } }),
+      ),
+    ).toThrow(/Invalid stage "prod"/);
   });
 
-  it('rejects unsupported stages including prod', () => {
-    const app = new App({ context: { stage: 'prod', region: 'ap-south-1' } });
-    expect(() => readStageConfig(app)).toThrow(/Invalid stage "prod"/);
-  });
+  it('rejects invalid region, account, wildcard role ARNs, mismatched boundary accounts, and malformed boundary ARNs', () => {
+    expect(() =>
+      readStageConfig(
+        new App({ context: { region: 'invalid-region', permissionsBoundaryArn: BOUNDARY_ARN } }),
+      ),
+    ).toThrow(/Invalid AWS region/);
 
-  it('rejects invalid region, account, and callerRoleArn formats', () => {
-    expect(() => readStageConfig(new App({ context: { region: 'invalid-region' } }))).toThrow(/Invalid AWS region/);
-    expect(() => readStageConfig(new App({ context: { region: 'ap-south-1', account: '12345' } }))).toThrow(
-      /Invalid AWS account ID/,
-    );
     expect(() =>
-      readStageConfig(new App({ context: { region: 'ap-south-1', callerRoleArns: 'not-an-arn' } })),
-    ).toThrow(/Invalid IAM role ARN/);
+      readStageConfig(
+        new App({ context: { region: 'ap-south-1', account: '12345', permissionsBoundaryArn: BOUNDARY_ARN } }),
+      ),
+    ).toThrow(/Invalid AWS account ID/);
+
+    // Invalid role ARNs (non-ARN, wildcard *, wildcard ?, trailing slash, double slash):
+    for (const badRole of [
+      'not-an-arn',
+      'arn:aws:iam::111122223333:role/Reveal*',
+      'arn:aws:iam::111122223333:role/Reveal?',
+      'arn:aws:iam::111122223333:role/Reveal/',
+      'arn:aws:iam::111122223333:role//Reveal',
+    ]) {
+      expect(() =>
+        readStageConfig(
+          new App({
+            context: { region: 'ap-south-1', callerRoleArns: badRole, permissionsBoundaryArn: BOUNDARY_ARN },
+          }),
+        ),
+      ).toThrow(/Invalid IAM role ARN/);
+    }
+
+    // Mismatched boundary account vs configured deployment account:
     expect(() =>
       readStageConfig(
         new App({
           context: {
             region: 'ap-south-1',
-            permissionsBoundaryArn: 'arn:aws:iam::aws:policy/AdministratorAccess',
+            account: '123456789012',
+            permissionsBoundaryArn: 'arn:aws:iam::999999999999:policy/SecretSantaPartyRuntimeBoundary',
           },
         }),
       ),
-    ).toThrow(/Invalid IAM permissions boundary policy ARN/);
-    expect(() =>
-      readStageConfig(
-        new App({
-          context: {
-            region: 'ap-south-1',
-            permissionsBoundaryArn: 'arn:aws:iam::123456789012:policy/Wild*',
-          },
-        }),
-      ),
-    ).toThrow(/Invalid IAM permissions boundary policy ARN/);
-    expect(() =>
-      readStageConfig(
-        new App({
-          context: {
-            region: 'ap-south-1',
-            permissionsBoundaryArn: 'arn:aws:iam::123456789012:role/NotAPolicy',
-          },
-        }),
-      ),
-    ).toThrow(/Invalid IAM permissions boundary policy ARN/);
+    ).toThrow(/does not match configured deployment account "123456789012"/);
+
+    // Invalid boundary ARNs (AWS-managed policy, wildcards, trailing slash, empty name, double slash, role ARN):
+    for (const badBoundary of [
+      'arn:aws:iam::aws:policy/AdministratorAccess',
+      'arn:aws:iam::123456789012:policy/Wild*',
+      'arn:aws:iam::123456789012:policy/Wild?',
+      'arn:aws:iam::123456789012:policy/Boundary/',
+      'arn:aws:iam::123456789012:policy/',
+      'arn:aws:iam::123456789012:policy//Boundary',
+      'arn:aws:iam::123456789012:role/NotAPolicy',
+    ]) {
+      expect(() =>
+        readStageConfig(new App({ context: { region: 'ap-south-1', permissionsBoundaryArn: badBoundary } })),
+      ).toThrow(/Invalid IAM permissions boundary policy ARN/);
+    }
   });
 });
