@@ -226,6 +226,12 @@ export class ApiStack extends Stack {
     const aiEnv: Record<string, string> = config.aiBaseUrl ? { AI_BASE_URL: config.aiBaseUrl } : {};
     const giftIdeasFn = lambda('GiftIdeasFunction', 'gift-ideas.ts', Duration.seconds(15), aiEnv);
     const voiceLineFn = lambda('VoiceLineFunction', 'voice-line.ts', Duration.seconds(15), aiEnv);
+    const leaderboardFn = lambda(
+      'LeaderboardFunction',
+      'leaderboard.ts',
+      Duration.seconds(15),
+      config.leaderboardUrl ? { LEADERBOARD_URL: config.leaderboardUrl } : {},
+    );
 
     tables.groups.grantReadWriteData(drawFn);
     tables.members.grantReadData(drawFn);
@@ -242,6 +248,8 @@ export class ApiStack extends Stack {
 
     tables.groups.grantReadData(voiceLineFn);
     tables.assignments.grantReadData(voiceLineFn);
+
+    tables.members.grantReadData(leaderboardFn);
 
     // Calling Deeraj's function URLs needs permission on both sides: here, and in his
     // resource policy in account D (he allows the role ARNs printed below).
@@ -266,12 +274,30 @@ export class ApiStack extends Stack {
       }
     }
 
+    // Prasanna's GET /leaderboard in account C (ap-south-1). He allows LeaderboardRoleArn below
+    // with -c leaderboardCallerRoleArns.
+    if (config.leaderboardUrl) {
+      const partyFunctions = `arn:aws:lambda:${config.leaderboardRegion}:${config.partyAccountId}:function:*`;
+      leaderboardFn.addToRolePolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ['lambda:InvokeFunctionUrl'],
+          resources: [partyFunctions],
+          conditions: { StringEquals: { 'lambda:FunctionUrlAuthType': 'AWS_IAM' } },
+        }),
+      );
+      leaderboardFn.addToRolePolicy(
+        new PolicyStatement({ effect: Effect.ALLOW, actions: ['lambda:InvokeFunction'], resources: [partyFunctions] }),
+      );
+    }
+
     const lambdaResolver = (typeName: string, fieldName: string, dataSource: LambdaDataSource) =>
       dataSource.createResolver(`${typeName}${fieldName}`, { typeName, fieldName });
     lambdaResolver('Mutation', 'runDraw', api.addLambdaDataSource('DrawLambda', drawFn));
     lambdaResolver('Mutation', 'dropOut', api.addLambdaDataSource('DropoutLambda', dropoutFn));
     lambdaResolver('Query', 'giftIdeas', api.addLambdaDataSource('GiftIdeasLambda', giftIdeasFn));
     lambdaResolver('Query', 'myVoiceLine', api.addLambdaDataSource('VoiceLineLambda', voiceLineFn));
+    lambdaResolver('Query', 'leaderboard', api.addLambdaDataSource('LeaderboardLambda', leaderboardFn));
 
     // ---------- Alarms ----------
     const alarmTopic = config.alarmEmail ? new Topic(this, 'Alarms') : undefined;
@@ -288,7 +314,7 @@ export class ApiStack extends Stack {
       });
       if (alarmTopic) a.addAlarmAction(new SnsAction(alarmTopic));
     };
-    for (const [name, f] of Object.entries({ drawFn, dropoutFn, giftIdeasFn, voiceLineFn })) {
+    for (const [name, f] of Object.entries({ drawFn, dropoutFn, giftIdeasFn, voiceLineFn, leaderboardFn })) {
       alarm(`${name}Errors`, f.metricErrors({ period: Duration.minutes(5), statistic: 'Sum' }), `${name} threw errors`);
     }
     alarm(
@@ -314,5 +340,7 @@ export class ApiStack extends Stack {
     out('GiftIdeasRoleArn', giftIdeasFn.role!.roleArn, 'Allow this role on POST /ideas (Deeraj, account D)');
     out('VoiceLineRoleArn', voiceLineFn.role!.roleArn, 'Allow this role on POST /voice (Deeraj, account D)');
     out('AiMode', config.aiBaseUrl ? 'live' : 'mock', 'Whether giftIdeas and myVoiceLine call account D');
+    out('LeaderboardRoleArn', leaderboardFn.role!.roleArn, 'Allow this role on GET /leaderboard (Prasanna, account C)');
+    out('LeaderboardMode', config.leaderboardUrl ? 'live' : 'mock', 'Whether leaderboard calls account C');
   }
 }

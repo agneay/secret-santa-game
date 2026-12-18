@@ -17,6 +17,12 @@ export interface StageConfig {
   aiRegion: string;
   /** Optional address for alarm emails. */
   alarmEmail: string;
+  /** Prasanna's LeaderboardUrl function URL in account C. Empty means "return mock totals". */
+  leaderboardUrl: string;
+  /** Account C's Region, read from leaderboardUrl (C is ap-south-1). */
+  leaderboardRegion: string;
+  /** Account C's ID (the same -c partyAccountId the reveal workflow uses). */
+  partyAccountId: string;
 }
 
 export function readStageConfig(scope: Construct): StageConfig {
@@ -39,6 +45,19 @@ export function readStageConfig(scope: Construct): StageConfig {
     throw new Error('aiAccountId must be a 12-digit AWS account ID');
   }
 
+  const leaderboardUrl = get('leaderboardUrl').replace(/\/+$/, '').replace(/\/leaderboard$/, '');
+  if (leaderboardUrl && !leaderboardUrl.startsWith('https://')) {
+    throw new Error('leaderboardUrl must start with https://');
+  }
+  const leaderboardRegion = leaderboardUrl ? regionFromFunctionUrl(new URL(leaderboardUrl).hostname) : '';
+  const partyAccountId = get('partyAccountId');
+  if (partyAccountId && !/^\d{12}$/.test(partyAccountId)) {
+    throw new Error('partyAccountId must be a 12-digit AWS account ID');
+  }
+  if (leaderboardUrl && !partyAccountId) {
+    throw new Error('Set partyAccountId together with leaderboardUrl');
+  }
+
   const isDemo = stage === 'demo';
   return {
     stage,
@@ -48,5 +67,8 @@ export function readStageConfig(scope: Construct): StageConfig {
     aiAccountId,
     aiRegion,
     alarmEmail: get('alarmEmail'),
+    leaderboardUrl,
+    leaderboardRegion,
+    partyAccountId,
   };
 }

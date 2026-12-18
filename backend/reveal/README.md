@@ -4,7 +4,8 @@
 
 The Step Functions workflow that turns a `DRAWN` group into a live reveal: it warms each
 player's Santa voice clip, opens the party and hands every player their ticket through the
-IAM-only `openParty` mutation. **Version 1:** no schedules and no push yet; the party can be mocked.
+IAM-only `openParty` mutation. **Scheduled:** it starts by itself when a group's `revealAt` arrives.
+Push notifications come next; the party can be mocked.
 
 ```
 {"groupId":"g-123"}
@@ -30,6 +31,24 @@ stays `DRAWN` and you can simply start the workflow again. A re-run on a `REVEAL
 
 **Privacy:** Lambdas log counts and error types only. The state machine logs errors without
 execution data.
+
+## Scheduled reveals (the tick)
+
+EventBridge Scheduler runs `lambda/reveal-tick.ts` **every minute**. It scans Groups for `DRAWN`
+groups whose `revealAt` has arrived and starts the workflow for each one, so a reveal starts
+within about a minute of `revealAt`. No change to the Groups table or `setRevealAt` is needed.
+
+- **Never twice:** each run is named `<groupId>-<revealAt in epoch seconds>`. Step Functions
+  refuses a second run with the same name, so overlapping or repeated ticks can't double-reveal.
+- **Rescheduling works:** a new `revealAt` gives a new name, so the group still reveals at the new time.
+- **Too late is skipped:** reveals more than 2 days overdue are ignored (for example a test group
+  left `DRAWN`). Start those by hand.
+- **After a failed run** (`RevealFailedAlarm`), the tick won't retry the same `revealAt`. Fix the
+  cause, then start the workflow by hand or set a new `revealAt`.
+- **Heads-up for the sandbox:** once deployed, any `DRAWN` group whose `revealAt` passed in the last
+  2 days is revealed at the next tick. Deploy with `-c revealTick=false` to keep the schedule off.
+- The tick reads only `id`, `status` and `revealAt`, logs counts only, and can do nothing but
+  scan Groups and start this one workflow. `RevealTickErrorsAlarm` fires if it keeps failing.
 
 ## Plugging it into the CDK app (Agneay)
 
@@ -62,6 +81,7 @@ Reuses `aiBaseUrl` and `aiAccountId` from the backend config. Adds:
 | Key | Meaning |
 | --- | --- |
 | `partyBaseUrl` | Prasanna's Party API function URL. Empty: a mocked `POST /party` (contract shape, `wss://` endpoint), **sandbox only**: synth fails in the `demo` stage without it, so real groups never reveal into a mock party |
+| `revealTick` | `false` creates the every-minute schedule disabled. Default: enabled |
 | `partyAccountId` | Project C's 12-digit ID; required with `partyBaseUrl`. The Region to sign for (ap-south-1) is read from the URL |
 
 ## After the first deploy
@@ -89,5 +109,5 @@ npx cdk synth --strict --app "npx tsx reveal/app.ts"  # stand-alone synth with p
 
 ## Next versions
 
-- EventBridge Scheduler: the reveal at the group's `revealAt`, and a nudge 24 h before the wishlist deadline
+- A wishlist nudge before the draw (the schema has no wishlist deadline yet; it'll come with push)
 - SNS mobile push through Firebase (server key in Secrets Manager), with in-game alerts as the fallback
