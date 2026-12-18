@@ -201,11 +201,12 @@ namespace SecretSanta.EditorTools
             screen.createNameInput = Input("GroupName", card.transform, "Group name, e.g. Family 2026");
             var row = Row("BudgetRow", card.transform, 520f, 12);
             screen.createBudgetInput = Input("Budget", row.transform, "Budget, e.g. 1000", InputField.ContentType.IntegerNumber);
+            Layout(screen.createBudgetInput.gameObject, flexibleWidth: 1.5f);
             screen.createCurrencyInput = Input("Currency", row.transform, "INR");
             screen.createCurrencyInput.characterLimit = 3;
             screen.createCurrencyInput.text = "INR";
-            Layout(screen.createCurrencyInput.gameObject, preferredWidth: 120, flexibleWidth: 0);
-            screen.createButton = Btn("Create", row.transform, "Create", 170, ButtonLook.Gold);
+            Layout(screen.createCurrencyInput.gameObject, preferredWidth: 96, flexibleWidth: 0);
+            screen.createButton = Btn("Create", row.transform, "Create", 156, ButtonLook.Gold);
 
             Heading("JoinHeading", card.transform, "Join a group", 28);
             var joinRow = Row("JoinRow", card.transform, 460f, 12);

@@ -47,13 +47,15 @@ namespace SecretSanta.Ui
                 preset?.Color ?? ColourFor(displayName), preset?.Code ?? Initial(displayName));
 
             // name
-            var name = NewText("Name", row.transform, displayName + detail, 24, UiFonts.Bold, UiPalette.Snow,
+            var name = NewText("Name", row.transform, displayName + detail, 22, UiFonts.Bold, UiPalette.Snow,
                 TextAnchor.MiddleLeft);
+            name.horizontalOverflow = HorizontalWrapMode.Overflow;
             name.resizeTextForBestFit = true;
             name.resizeTextMinSize = 14;
-            name.resizeTextMaxSize = 24;
+            name.resizeTextMaxSize = 22;
             var nle = name.gameObject.AddComponent<LayoutElement>();
             nle.flexibleWidth = 1f;
+            nle.minWidth = 80f;
             nle.minHeight = 30f;
 
             if (tags != null)
@@ -74,11 +76,15 @@ namespace SecretSanta.Ui
             r.radius = 14f;
             r.Apply();
             var h = go.GetComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(12, 12, 4, 4);
+            h.padding = new RectOffset(10, 10, 4, 4);
             h.childAlignment = TextAnchor.MiddleCenter;
             h.childControlWidth = h.childControlHeight = true;
             h.childForceExpandWidth = h.childForceExpandHeight = false;
-            NewText("Text", go.transform, text, 16, UiFonts.Bold, colour, TextAnchor.MiddleCenter);
+            var tagText = NewText("Text", go.transform, text, 15, UiFonts.Bold, colour, TextAnchor.MiddleCenter);
+            tagText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var tle = go.AddComponent<LayoutElement>();
+            tle.flexibleWidth = 0f;
+            tle.minWidth = tagText.preferredWidth + 20f;
         }
 
         static Text NewText(string name, Transform parent, string text, int size, Font font, Color colour, TextAnchor align)
