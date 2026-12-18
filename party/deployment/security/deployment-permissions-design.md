@@ -98,3 +98,45 @@ From [party/bin/app.ts](../../bin/app.ts), [party/lib/config.ts](../../lib/confi
   1. Deactivate/delete the compromised user's access key in **IAM -> Users -> Security credentials**.
   2. Attach `AWSRevokeOlderSessions` (deny all where `aws:TokenIssueTime < now`) to `SecretSantaPartyDeployRole`.
   3. Inspect **CloudTrail -> Event history** in `ap-south-1` (and `us-east-1` for IAM) for unexpected API activity.
+
+---
+
+## 7. Step-by-Step AWS Console Manual Setup Guide *(Future Human Action — Not Executed)*
+
+> **IMPORTANT:** Do not run `cdk deploy` as `arn:aws:iam::670163018229:root`. Perform these steps manually in the AWS Management Console before bootstrapping or deploying `ap-south-1`.
+
+1. **Secure Root Account with MFA (AWS Console -> top-right account menu -> Security credentials):**
+   - Under **Multi-factor authentication (MFA)**, assign an authenticator app or hardware MFA device to root (`670163018229`).
+   - Verify no active root access keys exist under **Access keys**; delete any unused root access keys and close the root session once Steps 2–5 complete.
+2. **Create Customer-Managed Execution Policy `SecretSantaPartyCfnExecPolicy`:**
+   - Navigate to **IAM -> Policies -> Create policy -> JSON**.
+   - Paste the `SecretSantaPartyCfnExecPolicy` policy document from [deployment-policy-draft.json](deployment-policy-draft.json) (`Resource` ARNs locked to `670163018229` and `ap-south-1`), name it `SecretSantaPartyCfnExecPolicy`, and save.
+   -*(Note: for the initial one-time `cdk bootstrap`, either pass `--cloudformation-execution-policies arn:aws:iam::670163018229:policy/SecretSantaPartyCfnExecPolicy` or grant the one-time bootstrap policy cleanly and revoke it immediately afterward.)*
+3. **Create Customer-Managed Deploy Caller Policy `SecretSantaPartyDeployCallerPolicy`:**
+   - Navigate to **IAM -> Policies -> Create policy -> JSON**.
+   - Include only Layer 1 permissions from Section 4 (`sts:AssumeRole` on `arn:aws:iam::670163018229:role/cdk-hnb659fds-*-670163018229-ap-south-1`, `sts:GetCallerIdentity`, read-only CloudFormation stack inspection on `SecretSanta-*-Party-*`, plus sandbox-only test invoke if needed).
+4. **Create Non-Root STS Bootstrap IAM User `prasanna-cli-auth`:**
+   - Navigate to **IAM -> Users -> Create user**. Name: `prasanna-cli-auth`. Leave **Provide user access to the AWS Management Console** unchecked unless needed for MFA enrollment (or enable console access just long enough to enroll virtual MFA, then remove console password if desired).
+   - Attach **only** an inline policy allowing `sts:AssumeRole` on `arn:aws:iam::670163018229:role/SecretSantaPartyDeployRole` **only** when `aws:MultiFactorAuthPresent` is `"true"`.
+   - Under **Security credentials -> MFA**, assign a virtual authenticator device to `prasanna-cli-auth` and copy its **MFA Device ARN** (`arn:aws:iam::670163018229:mfa/prasanna-cli-auth`).
+5. **Create Assumable Role `SecretSantaPartyDeployRole`:**
+   - Navigate to **IAM -> Roles -> Create role -> Custom trust policy**.
+   - Trust Principal: `arn:aws:iam::670163018229:user/prasanna-cli-auth`, with `"Condition": { "Bool": { "aws:MultiFactorAuthPresent": "true" } }`.
+   - Attach `SecretSantaPartyDeployCallerPolicy` (`MaxSessionDuration: 3600` seconds = 1 hour).
+6. **Configure Local Workstation CLI Profile (Never Commit Credentials):**
+   - Generate a single IAM access key pair for `prasanna-cli-auth` in the IAM Console and save it under a separate local source profile:
+     ```powershell
+     aws configure --profile prasanna-mfa-source
+     # Enter IAM user Access Key ID, Secret Access Key, region: ap-south-1, output: json
+     ```
+   - Add the MFA-enforced role profile to `%USERPROFILE%\.aws\config`:
+     ```ini
+     [profile secret-santa-deploy]
+     role_arn = arn:aws:iam::670163018229:role/SecretSantaPartyDeployRole
+     source_profile = prasanna-mfa-source
+     mfa_serial = arn:aws:iam::670163018229:mfa/prasanna-cli-auth
+     region = ap-south-1
+     duration_seconds = 3600
+     ```
+7. **Verify Non-Root Assumed Identity:**
+   - Run `aws sts get-caller-identity --profile secret-santa-deploy` -> enter your 6-digit MFA code -> confirm the returned ARN is `arn:aws:sts::670163018229:assumed-role/SecretSantaPartyDeployRole/...` (never `:root`).

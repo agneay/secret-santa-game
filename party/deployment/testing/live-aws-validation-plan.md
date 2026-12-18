@@ -1,95 +1,183 @@
-# Account C — Live AWS Recovery Validation Plan
+# Account C — Live AWS Recovery & Gameplay Validation Plan
 
 **Target Environment:** `stage=sandbox`, AWS Account `670163018229`, Region `ap-south-1`  
-**Safety Status:** **PLAN ONLY — NOT EXECUTED.** No AWS stacks or test items exist yet.  
-**Branch / PR Dependency:** Tests **A–D** validate H-1, M-1, and M-2 behavior implemented in open **PR #15** (`fix/party-finalization-reliability`). Merge PR #15 (and the separate `ap-south-1` region PR) before deploying `sandbox` and executing these live tests.
+**Safety Status:** **PLAN ONLY — NOT EXECUTED.** Zero AWS resources are deployed; zero live tests have run (`Actual Output: PENDING — NOT EXECUTED`).  
+**Branch / PR Status:** H-1, M-1, and M-2 reliability hardening (PR #15, commit `5c900b4`) is **MERGED** on `origin/main` (`f273fb5`). Merge PR #17 (`chore/party-deployment-readiness`) and the separate `chore/account-c-region-ap-south-1` PR before deploying `sandbox` and executing these tests.
 
 ---
 
-## 1. Test Boundary: Already Validated Locally vs. Requires Live AWS
+## 1. Test Boundary: Locally Verified vs. Requires Live AWS
 
-| Verification Layer | Status on `origin/main` / PR #15 | Coverage Scope |
+| Verification Layer | Current Status | Coverage Scope |
 | --- | --- | --- |
-| **Local Unit & Mocked Integration** (`npm test`) | **Validated locally** (`54` tests on `main` `5f7be32`; `70` tests on PR #15 `e0e36a5`) | Pure logic, token hashing, HTTP validation, `createInMemoryDdb` conditional writes, mocked SDK errors. *Not equivalent to real AWS DynamoDB/API Gateway/Step Functions.* |
-| **CDK Template Assertions** (`cdk synth --strict`) | **Validated locally** | CloudFormation types, IAM actions, `AWS_IAM` Function URLs, Step Functions ASL structure, zero GameLift/EC2. |
-| **Live AWS Sandbox Tests (A–E below)** | **NOT EXECUTED (Requires Deployed Sandbox Stack)** | Real DynamoDB conditional expressions/attribute names, real Step Functions `Wait` + `Catch` + `TimestampPath`, real API Gateway `@connections` & `GoneException`, real Lambda IAM permissions. |
+| **Local Unit & Mocked Integration** (`npm test`) | **Validated locally** (`11` test files, `70` tests passed on `origin/main` `f273fb5` + PR #17 branch) | Token hashing, HTTP validation, `createInMemoryDdb` conditional writes/transactions, mocked SDK error paths. *Not a substitute for real AWS services.* |
+| **CDK Template Assertions** (`cdk synth --strict -c region=ap-south-1`) | **Validated locally** | CloudFormation resource types, least-privilege IAM actions, `AWS_IAM` Function URLs, Step Functions ASL `Wait` / `Catch` / `Retry`, zero GameLift/EC2. |
+| **Live AWS Sandbox Scenarios (A–S below)** | **PENDING — NOT EXECUTED (Requires Deployed Sandbox Stack)** | Real DynamoDB `ConditionExpression` syntax/reserved-word checks, real API Gateway `$connect` `REQUEST` authorizer & `@connections` `GoneException`, real Step Functions `TimestampPath` wait & retries, real cross-account SigV4 Function URL calls. |
 
 ---
 
-## 2. Live Test Safety Rules
+## 2. Live Test Safety & Hygiene Rules
 
-- Deploy **only** `stage=sandbox` (`RemovalPolicy.DESTROY`, `DeletionProtection: false`, `7-day` logs).
-- Use strictly **synthetic IDs** (`groupId: "g-live-val-<run>"`, `userId: "u-test-1"`, `"u-test-2"`). Zero real player data.
-- Never share sandbox test credentials/tokens; delete synthetic records cleanly after each test (`aws dynamodb delete-item`) and destroy sandbox when finished (`cdk destroy` only when ready).
-- Expected variable cost for running Scenarios A–E: **under `$0.05` total** (a handful of DynamoDB calls, Step Functions transitions, and WebSocket messages; exact charges depend on actual retries/timeouts).
+- Deploy **only** `stage=sandbox` (`RemovalPolicy.DESTROY`, `DeletionProtectionEnabled: false`, `7-day` CloudWatch log retention).
+- Use strictly **synthetic IDs** (`groupId: "g-live-val-<case>"`, `userId: "u-test-1"`, `"u-test-2"`, etc.) — never real user PII or production tokens.
+- Never log raw `playerSessionId` tokens in screenshots, shell transcripts, or CloudWatch alarms.
+- Clean up synthetic test records (`GROUP#`, `PARTY#`, `CONN#`, `Leaderboard`) after each scenario, or tear down the sandbox (`cdk destroy` only when authorized).
+- Estimated variable cost for running Scenarios **A–S** in sandbox: low single-digit cents (well under `$0.10` if clean 60 s rounds run cleanly; verify exact charges via Cost Explorer & the `$10` AWS Budget).
 
 ---
 
-## 3. Reproducible Live Test Matrix
+## 3. Reproducible Live AWS Validation Matrix (Scenarios A–S)
 
-### Test A — Stale-Round Timer Protection (H-1)
-- **Prerequisites:** PR #15 deployed to `sandbox`; 2 WebSocket test clients (`scripts/websocket-client.ts`) for `u-test-1` and `u-test-2`.
-- **Procedure:**
-  1. Seed party (`scripts/seed-party.ts --group g-live-val-a --users "u-test-1,u-test-2" --write-aws ...`).
-  2. Connect both clients and send `{"action":"sync"}`, then `u-test-1` sends `{"action":"start"}` (Round `1`). Save Round 1 `endsAt` from `countdown` (`r1EndsAt`).
-  3. Wait 65s for Round 1 to complete (`status === "COMPLETED"`).
-  4. Immediately press `{"action":"start"}` again from `u-test-1` to start Round `2` (Round `2` `RUNNING`).
-  5. While Round `2` is `RUNNING`, manually invoke `FinalizeFn` with Round 1 payload (`{"partyId":"<partyId>","round":1,"endsAt":"<r1EndsAt>"}`).
-- **Expected Result:**
-  - `FinalizeFn` returns `{"status":"SKIPPED_STALE_ROUND","partyId":"...","round":1}`.
-  - `PartyState` `META` remains `status: "RUNNING"`, `round: 2`.
-  - Connected WebSocket clients do **not** receive Round 2 `results` early.
-- **Failure Interpretation:** If Round 2 flips to `FINALIZING` or `COMPLETED`, `#round = :expectedRound AND endsAt = :expectedEndsAt` condition failed on real DynamoDB.
-- **Cleanup:** Wait for Round 2 natural completion, then delete `GROUP#`, `PARTY#`, `CONN#`, and `Leaderboard` items (or let 4h TTL expire).
+> For every test below: **Actual Output** is currently **`PENDING — NOT DEPLOYED / NOT EXECUTED`**.
 
-### Test B — `FINALIZING` Recovery After Controlled Transient Failure (M-1)
-- **Prerequisites:** Deployed `sandbox` `PartyState`, `Leaderboard`, and `FinalizeFn`.
-- **Procedure:**
-  1. Seed party `g-live-val-b`, start Round 1, record a tap (`u-test-1: score=5`), let Round 1 run `5s`, then wait until `endsAt` passes (or stop Round 1 early in sandbox? No — wait natural 65s so `nowMs > endsAtEpochMs`!).
-  2. Temporarily deny `dynamodb:PutItem` on `Leaderboard` in a *copied sandbox test only* **OR** invoke `FinalizeFn` right after manually setting 1st `Leaderboard` item while forcing a temporary `FINALIZING` pause:
-     - **Non-destructive controlled approach:** Put `META.status = "FINALIZING"` only? Even cleaner: temporarily set `FinalizeFn` env `LEADERBOARD_TABLE=NonExistentTable-Test` for 1 invoke (`aws lambda update-function-configuration`), let Round 1's `FinalizeFn` transition `RUNNING -> FINALIZING` (`PutItem` throws `ResourceNotFoundException`), inspect `META` (`status: "FINALIZING"`, `finalizeAttempts >= 1`), restore `LEADERBOARD_TABLE` immediately, and re-invoke `FinalizeFn` with `{ "partyId": "<id>", "round": 1, "endsAt": "<endsAt>" }`.
-- **Expected Result:**
-  - Failed run leaves `META.status = "FINALIZING"`, zero `Leaderboard` items.
-  - Restored re-invocation transitions `FINALIZING -> COMPLETED`, writes `u-test-1` & `u-test-2` once to `Leaderboard`, broadcasts `results` cleanly, and clearing any failure fields.
-  - Re-invoking `FinalizeFn` a third time returns `ALREADY_COMPLETED` with unchanged `Leaderboard` scores/badges.
-- **Failure Interpretation:** Any `ValidationException` from DynamoDB indicates an expression syntax bug masked by the local JS mock; `score` inflation indicates non-idempotent update.
-- **Cleanup:** Restore `LEADERBOARD_TABLE` env var immediately if modified; delete synthetic test records.
+### Scenario A — Party Creation (`POST /party`, SigV4 IAM)
+- **Request / Action:** Invoke `CreatePartyUrl` with SigV4 (`POST /party`) body `{"groupId":"g-live-a","playerIds":["u-test-1","u-test-2"]}`.
+- **Expected Response:** HTTP `201` `{ gameSessionId, endpoint: "wss://.../prod", expiresAt, playerSessionIds: { "u-test-1": "<token>", "u-test-2": "<token>" } }`; distinct 128-bit tokens. Retrying immediately before anyone connects returns same `gameSessionId` with regenerated tokens.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `CreatePartyFnLogs` shows party created without logging raw tokens.
+- **DynamoDB State to Verify:** `PartyState` contains `GROUP#g-live-a|ACTIVE`, `PARTY#<id>|META` (`status: "LOBBY"`, `round: 1`, TTL `expiresAt`), and 2 `PLAYER#` items with `tokenHash` (never plaintext `token`).
+- **Cleanup:** Delete `GROUP#`, `PARTY#`, and `PLAYER#` items after test (or retain for Scenario B).
 
-### Test C — Step Functions `Catch` Path & Recovery (`RecordFinalizeFailure`) (M-1)
-- **Prerequisites:** Same as Test B, running through real Step Functions execution (`RoundTimer`).
-- **Procedure:**
-  1. Set `FinalizeFn` env `LEADERBOARD_TABLE=NonExistentTable-CatchTest` on `sandbox` before Round 1 timer fires.
-  2. Start Round 1 via WebSocket `start`; wait ~`65s + retry backoff (~2m)` until Step Functions execution reaches `FinalizationFailed`.
-  3. Inspect `aws stepfunctions describe-execution` and DynamoDB `PartyState` `PARTY#<id>|META`.
-  4. Verify WebSocket clients received `{"type":"error","code":"FINALIZATION_RETRYABLE"}`.
-  5. Restore valid `LEADERBOARD_TABLE`, attempt `start` from client -> confirm rejected (`ROUND_ALREADY_STARTED` / cannot bypass `FINALIZING`), then invoke `FinalizeFn` with Round 1 `{ partyId, round: 1, endsAt }`, plus invoke `RecordFinalizeFailure` with stale `round: 0` (`SKIPPED_STALE_ROUND` check).
-- **Expected Result:**
-  - Execution ends in `FAILED` (`FinalizationExhausted`) after `RecordFinalizeFailure`.
-  - `META` stays `FINALIZING` with non-empty `finalizeError` & `finalizeFailedAt`.
-  - Recovery clears `finalizeError` & `finalizeFailedAt`, moves to `COMPLETED`, and populates `Leaderboard`.
-- **Failure Interpretation:** If `Catch` skipped `RecordFinalizeFailure` or `finalizeError` is blank, check ASL `Parameters` mapping (`$.error`, `$.round`, `$.endsAt`).
-- **Cleanup:** Restore env var; delete test records.
+### Scenario B — Join-Token Authentication (`$connect` Authorizer)
+- **Request / Action:** Connect via `scripts/websocket-client.ts` with (1) missing `token`, (2) wrong `token`, (3) valid `?party=<id>&token=<t1>`.
+- **Expected Response:** Cases (1) and (2) fail handshake (`401`/`403` Unauthorized); Case (3) upgrades cleanly (`101 Switching Protocols` / `OPEN`).
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `AuthorizerFnLogs` (`Deny` / `Allow`) and `PartyWebSocketAccessLogs` verify **zero query strings / tokens logged**.
+- **DynamoDB State to Verify:** `PLAYER#u-test-1` has `connectionStatus: "CONNECTED"`, `CONN#<connId>` exists; failed attempts leave zero `CONN#` items.
+- **Cleanup:** Close client cleanly (`$disconnect`).
 
-### Test D — Results Broadcast Retry & `resultsBroadcastAt` Separation (M-2)
-- **Prerequisites:** Deployed `sandbox` stack + CloudWatch log inspection.
-- **Procedure:**
-  1. Point `FinalizeFn` `WEBSOCKET_CALLBACK_URL` temporarily to an unreachable sandbox invalid callback URL (`https://invalid.local/prod`) while keeping `LEADERBOARD_TABLE` valid.
-  2. Play Round 1 with `u-test-1` connected. Let Step Functions finish `RUNNING -> COMPLETED` and throw `BroadcastIncompleteError` on Management API call.
-  3. Inspect `PartyState` `META`: confirm `status: "COMPLETED"`, `Leaderboard` populated, and **`resultsBroadcastAt` is ABSENT**.
-  4. Restore real `WEBSOCKET_CALLBACK_URL`, keep `u-test-1` connected, and re-invoke `FinalizeFn` for `{ partyId, round: 1, endsAt }`.
-- **Expected Result:**
-  - `u-test-1` receives `results` frame cleanly; `META.resultsBroadcastAt` & `resultsBroadcastSummary` are populated (`failed: 0`); `Leaderboard` `updatedAt` timestamps remain unchanged from step 2 (no rewrite!).
-  - Invoking `FinalizeFn` again returns `ALREADY_COMPLETED` with zero additional `results` messages delivered to `u-test-1`.
-- **Failure Interpretation:** If `Leaderboard` `updatedAt` changed on step 4, Phase 1 guard (`alreadyCompletedBeforeCall`) regressed.
-- **Cleanup:** Restore `WEBSOCKET_CALLBACK_URL`; delete test records.
+### Scenario C — Initial Connect & Sync (`$connect` + `sync`)
+- **Request / Action:** Immediately upon `onOpen`, `u-test-1` sends `{"action":"sync"}`. Connect `u-test-2` and send `{"action":"sync"}`.
+- **Expected Response:** `u-test-1` receives `{"type":"lobby","players":[{"userId":"u-test-1","connected":true},{"userId":"u-test-2","connected":false}]}` initially; when `u-test-2` connects, `u-test-1` receives broadcast `lobby` (`u-test-2: true`) and `u-test-2` receives full `lobby` via `sync`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `ConnectFnLogs`, `SyncFnLogs`.
+- **DynamoDB State to Verify:** Both `PLAYER#` records `CONNECTED` with distinct `connectionId`s.
+- **Cleanup:** Close clients or reuse in Scenario D.
 
-### Test E — Disconnect, Reconnect, `sync` State Recovery, & `GoneException`
-- **Prerequisites:** Two `websocket-client.ts` terminals (`u-test-1`, `u-test-2`).
-- **Procedure:**
-  1. Connect `u-test-1`, send `sync` -> verify `lobby` shows `[u-test-1: true, u-test-2: false]`.
-  2. Connect `u-test-2` (`conn-A`), verify `u-test-1` gets updated `lobby` (`u-test-2: true`). Kill `u-test-2` ungracefully without clean close if testing `GoneException`, or reconnect `u-test-2` with a second terminal (`conn-B`) -> verify `conn-A` closes cleanly via `@connections DELETE`.
-  3. Start Round 1, send taps from `u-test-1`, abruptly disconnect `u-test-2` before `endsAt`, wait for `COMPLETED`, then reconnect `u-test-2` and send `{"action":"sync"}`.
-- **Expected Result:**
-  - On reconnect during `COMPLETED`, `sync` returns `lobby` followed by `results` with accurate final scores and `winner`.
-  - No stale `CONN#` items remain in `PartyState` for closed sockets.
-- **Cleanup:** Close clients (`Ctrl+C`) and clear synthetic DynamoDB records.
+### Scenario D — Same-Player Reconnect & Old Socket Replacement
+- **Request / Action:** While `u-test-1` is open on `conn-A`, open a second WebSocket `conn-B` with the same `u-test-1` ticket, send `{"action":"sync"}` on `conn-B`, then attempt `{"action":"echo"}` on `conn-A` (if still closing).
+- **Expected Response:** `conn-B` connects (`CONNECTED`); `conn-A` is closed via `@connections DELETE` (`1000`/closed); `conn-B` stays active; `PLAYER#u-test-1.connectionId === conn-B`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `ConnectFnLogs` shows atomic replacement; zero errors if `conn-A` already closed.
+- **DynamoDB State to Verify:** Only `CONN#<conn-B>` exists; `CONN#<conn-A>` is deleted.
+- **Cleanup:** Close `conn-B`.
+
+### Scenario E — Minimum Player & Duplicate-Start Protection (`start` Auth & State Guards)
+- **Request / Action:** (1) With only `u-test-1` connected, send `{"action":"start"}`. (2) Connect `u-test-2` and send two rapid `{"action":"start"}` frames.
+- **Expected Response:** (1) Error frame `NOT_ENOUGH_PLAYERS`; (2) First `start` succeeds and broadcasts `countdown` (`round: 1`, `endsAt = startsAt + 60s`); second `start` returns error frame `ROUND_ALREADY_STARTED`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `StartFnLogs` shows Step Functions `StartExecution` invoked once (`party-<id>-r1`).
+- **DynamoDB State to Verify:** `META` transitions atomically `LOBBY -> RUNNING` (`round: 1`, `startsAt`, `endsAt`, `timerExecutionArn` stored).
+- **Cleanup:** Let round finish or test taps in Scenario F.
+
+### Scenario F — Tap Timing Window, Score Accumulation & 250 ms Throttle (`tap`)
+- **Request / Action:** Send `{"action":"tap","n":4,"seq":1}` during 5 s countdown (pre-`startsAt`), then valid `seq: 2..N` batches every 250 ms during `RUNNING`, then `seq: N+1` after `endsAt`.
+- **Expected Response:** Pre-`startsAt` -> `ROUND_NOT_STARTED`; during `RUNNING` -> atomic score increments and throttled `progress` broadcasts (`>= 250 ms` spacing); post-`endsAt` -> `ROUND_ENDED` / `ROUND_NOT_RUNNING`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `TapFnLogs` (`ws_tap_accepted` events, zero token leakage).
+- **DynamoDB State to Verify:** `PLAYER#` `score` equals sum of server-capped `taps`, `lastSeq` matches highest accepted `seq`, `lastTapAtMs` set.
+- **Cleanup:** Wait for Step Functions finalization.
+
+### Scenario G — Replay `seq`, Fractional/Invalid Values, & Oversized Payload (`tap` Validation)
+- **Request / Action:** Send `{"action":"tap","n":5,"seq":2}` again after `seq: 2` succeeded; send `n: 1.5`; send `n: -1`; send valid JSON `> 1024` bytes.
+- **Expected Response:** Error frames returned via Management API: `DUPLICATE_SEQ`, `INVALID_TAP`, `INVALID_TAP`, `MESSAGE_TOO_LARGE` respectively, leaving player `score` unchanged.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `TapFnLogs` / `EchoFnLogs` show structured errors without logging oversized/raw payloads cleanly.
+- **DynamoDB State to Verify:** `PLAYER#` `score` and `lastSeq` unchanged.
+- **Cleanup:** Wait for round completion.
+
+### Scenario H — Concurrent `tap` Concurrency & Rapid Wi-Fi Batch Capping (`< 150 ms`)
+- **Request / Action:** Send `{"action":"tap","n":6,"seq":10}` and 60 ms later send `{"action":"tap","n":6,"seq":11}` concurrently over the open socket.
+- **Expected Response:** First batch accepted; second rapid batch is **not** dropped as rate-limited — instead server applies `min(n, 6, ceil(elapsedSec * 24))` (`>= 1`) or returns `TAP_CONFLICT` if parallel `lastTapAtMs` guard collides, without inflating `score`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `TapFnLogs` confirms capped delta matches `PLAYER#.score` increment.
+- **DynamoDB State to Verify:** Exact `PLAYER#` `score` consistency and `lastSeq === 11` (when both succeed).
+- **Cleanup:** Wait for round completion.
+
+### Scenario I — Real 60-Second Step Functions Timer & Natural Completion (`RoundTimer`)
+- **Request / Action:** Start Round 1 with `u-test-1` (`score = 20`) and `u-test-2` (`score = 5`), wait ~65 seconds without manual Finalize calls.
+- **Expected Response:** `RoundTimer` wakes at `endsAt` (`WaitUntilEndsAt`), invokes `FinalizeFn`, transitions `RUNNING -> FINALIZING -> COMPLETED`, writes `Leaderboard` (`entries` sorted descending, badges `"fast-unwrapper"` / `"participant"`), and broadcasts `results` to both sockets.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `RoundTimerTimerLogs`, `FinalizeFnLogs`.
+- **DynamoDB State to Verify:** `META.status === "COMPLETED"`, `META.resultsBroadcastAt` set, `META.winnerId === "u-test-1"`, `Leaderboard` has 2 rows matching final round scores.
+- **Cleanup:** Delete synthetic records or proceed to Scenario J.
+
+### Scenario J — Multi-Round Replay Reset (`COMPLETED -> RUNNING`, Round 2)
+- **Request / Action:** On completed Round 1 party, `u-test-1` sends `{"action":"start"}` to start Round 2. Connect/sync both players.
+- **Expected Response:** `countdown` broadcast carries `round: 2`; players start Round 2 with `score: 0` cleanly; stale Round 1 `winnerId`, `finalizedAt`, and `resultsBroadcastAt` are cleared.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `StartFnLogs` starts execution `party-<id>-r2`.
+- **DynamoDB State to Verify:** `META.round === 2`, `status === "RUNNING"`, old `winnerId`/`finalizedAt`/`resultsBroadcastAt` removed; `PLAYER#` `score === 0`, `lastSeq === 0`, `badges === []`.
+- **Cleanup:** Wait for Round 2 natural completion or cancel execution before Scenario K.
+
+### Scenario K — Stale Round 1 Timer Execution During Running Round 2 (H-1)
+- **Request / Action:** While Round 2 is `RUNNING` (Scenario J), invoke `FinalizeFn` directly with Round 1's payload `{"partyId":"<id>","round":1,"endsAt":"<r1EndsAt>"}`.
+- **Expected Response:** `FinalizeFn` returns `{"status":"SKIPPED_STALE_ROUND","partyId":"<id>","round":1}`. Clients receive zero early `results` for Round 2.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `FinalizeFnLogs` logs stale round skip (`round: 1` vs current `2`).
+- **DynamoDB State to Verify:** `PartyState` `META` remains `status: "RUNNING"`, `round: 2`, untouched Round 2 scores.
+- **Cleanup:** Let Round 2 finish cleanly.
+
+### Scenario L — `FINALIZING` Recovery After Controlled Transient Write Failure (M-1)
+- **Request / Action:** Temporarily configure `FinalizeFn` `LEADERBOARD_TABLE=NonExistent-Test` in sandbox for one invoke after Round 1 `endsAt` passes; verify `FinalizeFn` throws during `FINALIZING`, then restore valid `LEADERBOARD_TABLE` and re-invoke `FinalizeFn` with `{ partyId, round: 1, endsAt }`.
+- **Expected Response:** Failed run leaves `META.status = "FINALIZING"`, zero `Leaderboard` items. Restored run transitions `FINALIZING -> COMPLETED`, writes `Leaderboard` once, clears `finalizeError`/`finalizeFailedAt`, and broadcasts `results`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `FinalizeFnLogs` records Phase 1 failure then successful recovery.
+- **DynamoDB State to Verify:** `Leaderboard` has exact single set of entries (no double score/badges).
+- **Cleanup:** Immediately restore valid `LEADERBOARD_TABLE` env var after failure check.
+
+### Scenario M — Step Functions `Catch` Path & `RecordFinalizeFailure` Validation (M-1)
+- **Request / Action:** Run a real `RoundTimer` execution with `LEADERBOARD_TABLE=NonExistent-Catch` through retry exhaustion (~2 min), observe `FinalizationFailed`, restore `LEADERBOARD_TABLE`, test stale `record_failure` invoke (`round: 0`), then recover `{ partyId, round: 1, endsAt }`.
+- **Expected Response:** Execution terminates in `FinalizationExhausted`; `META` retains `status: "FINALIZING"`, `finalizeError`, `finalizeFailedAt`; active clients receive `{"type":"error","code":"FINALIZATION_RETRYABLE"}`; stale `record_failure` returns `SKIPPED_STALE_ROUND`; restored finalize finishes `COMPLETED`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `RoundTimerTimerLogs` shows retries -> `Catch` -> `RecordFinalizeFailure` -> `Fail`.
+- **DynamoDB State to Verify:** `finalizeError` & `finalizeFailedAt` populated on fail, then cleared on recovery.
+- **Cleanup:** Restore `LEADERBOARD_TABLE` immediately.
+
+### Scenario N — Duplicate Finalize Execution Idempotency
+- **Request / Action:** After `COMPLETED` and `resultsBroadcastAt` are recorded, invoke `FinalizeFn` two more times concurrently with `{ partyId, round: 1, endsAt }`.
+- **Expected Response:** Both calls return `ALREADY_COMPLETED` with zero extra `results` broadcasts and zero extra `Leaderboard` writes.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `FinalizeFnLogs` confirms no broadcast or `Leaderboard` write occurred.
+- **DynamoDB State to Verify:** `Leaderboard.updatedAt` and `META.resultsBroadcastAt` unchanged.
+- **Cleanup:** None extra required.
+
+### Scenario O — Partial / Failed `results` Broadcast & Retry Without Double Leaderboard Write (M-2)
+- **Request / Action:** Set `FinalizeFn` `WEBSOCKET_CALLBACK_URL=https://invalid.local/prod` (keeping `LEADERBOARD_TABLE` valid) on sandbox, run round to `COMPLETED` (Step Functions throws `BroadcastIncompleteError`), restore valid `WEBSOCKET_CALLBACK_URL`, and let retry / manual re-invoke run.
+- **Expected Response:** First run sets `META.status = "COMPLETED"` & writes `Leaderboard`, leaves `resultsBroadcastAt` unset; restored attempt re-broadcasts `results` cleanly and stamps `resultsBroadcastAt` without modifying `Leaderboard`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `FinalizeFnLogs` shows `resultsBroadcastSummary.failed > 0` initially, then `failed: 0`.
+- **DynamoDB State to Verify:** `Leaderboard` timestamps (`updatedAt`) stay identical before vs. after broadcast retry.
+- **Cleanup:** Immediately restore real `WEBSOCKET_CALLBACK_URL`.
+
+### Scenario P — Client Disconnect During Broadcast & `sync` Results Recovery
+- **Request / Action:** Disconnect `u-test-2` ungracefully before `endsAt`, wait for `COMPLETED`, inspect `results` delivery on `u-test-1`, then reconnect `u-test-2` and send `{"action":"sync"}`.
+- **Expected Response:** `u-test-1` gets `results`; dead `u-test-2` socket triggers `GoneException` cleanup (`summary.gone = 1`, NOT `summary.failed`); reconnected `u-test-2` receives `lobby` + authoritative `results` via `sync`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `FinalizeFnLogs` / `SyncFnLogs`.
+- **DynamoDB State to Verify:** Stale `CONN#` deleted cleanly without disconnecting newly reconnected `conn-B`.
+- **Cleanup:** Close both clients cleanly.
+
+### Scenario Q — `GoneException` Cleanup Preservation Against Newer Connection
+- **Request / Action:** Force or race stale `CONN#old` delivery while `PLAYER#` already holds `CONN#new` (or verify `cleanupStaleConnection` during rapid reconnect while broadcast runs).
+- **Expected Response:** `CONN#old` is deleted, while `PLAYER#.connectionStatus` remains `"CONNECTED"` and `connectionId === conn-new`.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `Broadcast`/`Disconnect` logs confirm no clobbering of active connection.
+- **DynamoDB State to Verify:** `PLAYER#` points strictly to `conn-new`.
+- **Cleanup:** Close `conn-new`.
+
+### Scenario R — Leaderboard Query & Cursor Pagination (`GET /leaderboard`, SigV4 IAM)
+- **Request / Action:** Seed or complete 1 party with >= 3 players, invoke `LeaderboardUrl` (`GET /leaderboard?groupId=g-live-r&limit=2`), then call again with `&nextToken=<cursor>`.
+- **Expected Response:** Deterministic descending `score` order (`userId` ascending tie-break), clean `nextToken` cursor returning remaining item with zero duplicates/drops, zero tokens/connectionIds in response.
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED`.
+- **CloudWatch Logs to Verify:** `LeaderboardFnLogs` logs read summary cleanly without token fields.
+- **DynamoDB State to Verify:** Matches `Leaderboard` table items for `groupId`.
+- **Cleanup:** Delete synthetic `Leaderboard` items.
+
+### Scenario S — Cross-Account AWS_IAM Function URL Policy Verification
+- **Request / Action:** Deploy sandbox with `-c callerRoleArns=<ACCOUNT_A_REVEAL_ROLE_ARN>`. Test (1) unsigned HTTPS `POST /party` request, (2) unapproved IAM principal request, (3) approved Account A Reveal role SigV4 request.
+- **Expected Response:** Cases (1) and (2) fail with HTTP `403 Forbidden` (IAM access denied before reaching Lambda code); Case (3) succeeds (`201 Created`).
+- **Actual Output:** `PENDING — NOT DEPLOYED / NOT EXECUTED (Blocked until Account A provides callerRoleArns)`.
+- **CloudWatch Logs to Verify:** Unauthorized calls do **not** create invocation logs inside `CreatePartyFnLogs`; authorized calls log normally.
+- **DynamoDB State to Verify:** Only authorized Case (3) creates `PartyState` items.
+- **Cleanup:** Delete synthetic party records.

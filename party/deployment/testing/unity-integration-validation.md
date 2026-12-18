@@ -1,0 +1,41 @@
+# Account C <-> Unity Client Integration Validation (`party/deployment/testing/unity-integration-validation.md`)
+
+**Contract Source:** [party/docs/unity-integration.md](../../docs/unity-integration.md)  
+**AppSync Backend Schema Inspected:** `backend/schema.graphql` (`origin/main` `f273fb5`)  
+**Unity Client Code Inspected:** `unity/Assets/_Project/Scripts/Api/{ISecretSantaApi,AppSyncSecretSantaApi,Models}.cs` and `unity/Assets/_Project/Scripts/Net/WebSockets/{IWebSocket,BrowserWebSocket,DotNetWebSocket}.cs` (`origin/main` `f273fb5`)  
+**Verification Status:** Contract & local backend verified (`70` unit/mocked-integration tests passing). Live Unity <-> Account C integration is **PENDING** (Unity Party screen & `myPartyTicket` API bindings are not yet implemented in `unity/`, and Account C is not yet deployed to AWS).
+
+---
+
+## 1. Current `unity/` Readiness Summary
+
+1. **WebSocket Transport Layer (`unity/Assets/_Project/Scripts/Net/WebSockets/`):** **READY TO REUSE.**
+   - `IWebSocket` (`Opened`, `MessageReceived`, `Errored`, `Closed`, `Connect(url, subprotocol)`, `Send(text)`, `Close()`) and `WebSocketFactory.Create()` already dispatch all events on Unity's main thread for both WebGL (`BrowserWebSocket` via `.jslib`) and Editor / Android / Desktop (`DotNetWebSocket` via `System.Net.WebSockets.ClientWebSocket`).
+   - Account C's `wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod?party=<gameSessionId>&token=<playerSessionId>` needs no custom subprotocol (`subprotocol: null` / `""`).
+2. **GraphQL & Ticket Layer (`unity/Assets/_Project/Scripts/Api/`):** **PARTIAL / REQUIRES EXTENSION BY CHETAN.**
+   - `backend/schema.graphql` already defines `PartyTicket` (`groupId`, `userId`, `gameSessionId`, `endpoint`, `playerSessionId`), `Query.myPartyTicket(groupId: ID!): PartyTicket`, and `GroupStatus.REVEALED`.
+   - However, `unity/.../Api/Models.cs`, `ISecretSantaApi.cs`, and `AppSyncSecretSantaApi.cs` currently implement `Group`, `Member`, `Pair`, `Wishlist`, and `GroupStatus` only — `PartyTicket`, `myPartyTicket(groupId)`, `myAssignment`, `myVoiceLine`, and the Live Reveal Party minigame UI/client are **not yet present** in `unity/`.
+
+---
+
+## 2. 17-Point Contract Validation Checklist
+
+| # | Protocol Checkpoint | Backend (`party/`) & GraphQL Status | Unity (`unity/`) Status & Required Client Behavior |
+| --- | --- | --- | --- |
+| 1 | **Retrieve own ticket via `myPartyTicket(groupId)`** | `backend/schema.graphql` defines `PartyTicket { groupId, userId, gameSessionId, endpoint, playerSessionId }` (populated by Account A's `openParty`). | **NOT YET IN `unity/`:** Add `PartyTicket` model and `MyPartyTicketAsync(groupId)` to `ISecretSantaApi` / `AppSyncSecretSantaApi`. Handle `null` return cleanly until group reaches `REVEALED`. |
+| 2 | **WebSocket URL format & query parameters** | `POST /party` returns `wss://<api-id>.execute-api.<region>.amazonaws.com/prod`. Authorizer requires `?party=<gameSessionId>&token=<playerSessionId>`. | Build URI with `Uri.EscapeDataString` on `gameSessionId` & `playerSessionId`; pass `subprotocol = null` to `IWebSocket.Connect(url, null)`. **Never log full URL or `playerSessionId`.** |
+| 3 | **Payload size limit (`<= 1024` bytes) & JSON object format** | Authorizer + WebSocket handlers enforce `MAX_WS_PAYLOAD_BYTES = 1024` and valid JSON object with `"action"`. | Serialize compact single-line JSON via `Newtonsoft.Json` (`Formatting.None`); reject client sends > 1024 UTF-8 bytes before calling `Send`. |
+| 4 | **Initial handshake sync (`action: "sync"` in `onOpen`)** | API Gateway cannot post to `$connect` before upgrade finishes; `sync` route replies directly to caller with `lobby` (+ `countdown`+`progress` if `RUNNING`, or `results` if `COMPLETED`). | Send `{"action":"sync"}` inside `IWebSocket.Opened` callback and immediately after every reconnect. |
+| 5 | **Lobby state rendering (`type: "lobby"`)** | Broadcast on `$connect` / `$disconnect` and returned on `sync`: `{ type: "lobby", players: [{ userId, connected }] }`. | Map `userId` against `Group.members` (in `Models.cs`) for display names/avatars; render connected indicators. |
+| 6 | **Minimum 2 players to start (`NOT_ENOUGH_PLAYERS`)** | `start` checks at least 2 players are `CONNECTED` (`LOBBY` or `COMPLETED` replay). | Disable or warn on Start button when `< 2` connected; handle `NOT_ENOUGH_PLAYERS` error toast gracefully without closing socket. |
+| 7 | **Starting a round (`action: "start"`) & idempotent click guard** | Conditional `LOBBY/COMPLETED -> RUNNING`, `round` increments (`1` or `round + 1`), 5 s countdown (`startsAt`) + 60 s window (`endsAt`). Duplicate clicks return `ROUND_ALREADY_STARTED`. | Send `{"action":"start"}`, lock button briefly after send, ignore `ROUND_ALREADY_STARTED` error smoothly (still wait for `countdown`). |
+| 8 | **Server clock-skew calculation (`countdown` frame)** | `countdown` carries `{ type: "countdown", round, startsAt, endsAt, serverTime }`. | Compute `offsetMs = DateTimeOffset.Parse(serverTime).ToUnixTimeMilliseconds() - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()`, and drive countdown/60 s timer from `utcNowMs + offsetMs`. Do **not** end game solely on local clock. |
+| 9 | **Tap batching every ~250 ms (`action: "tap"`)** | Expects `{ action: "tap", n, seq }`, integer `n` (`1..1000`), server caps delta by `min(n, 6, ceil(elapsedSec * 24))` (`>= 1`). | Buffer finger/mouse taps locally and flush non-zero batches every ~250 ms only while `adjustedNowMs >= startsAtMs && adjustedNowMs < endsAtMs`. |
+| 10 | **Monotonic `seq` per round (`seq: 1, 2, 3...`)** | Server enforces `seq > lastSeq` (`DUPLICATE_SEQ` / `INVALID_SEQ` rejected). `lastSeq` resets on new round `start`. | Increment per-round `_seq++` only once per outgoing `tap` batch (reset `_seq = 0` when a higher `round` starts); **preserve monotonic `_seq` across mid-round WebSocket reconnects**. |
+| 11 | **Throttled live progress (`type: "progress"`)** | Broadcast at most every 250 ms when scores change: `{ type: "progress", round, scores: { [userId]: number } }`. | Ignore `progress` frames whose `round < currentRound`; update scoreboard bars/HUD from `scores`. |
+| 12 | **Tap error code handling (`ROUND_NOT_STARTED`, `ROUND_ENDED`, `TAP_CONFLICT`)** | Returned via `@connections` Management API `{ type: "error", code, message }`. | Stop tap flush loop immediately on `ROUND_ENDED` / `ROUND_NOT_RUNNING`; back off / hold during `ROUND_NOT_STARTED`; retry with fresh `seq` on `TAP_CONFLICT`. |
+| 13 | **Final results frame & idempotent `results` deduplication (`type: "results"`)** | At-least-once broadcast on finalization (`{ type: "results", round, winner, entries, serverTime }`); `winner` can be `null` if all score `0`. | Transition UI to results screen and **ignore repeat `results` frames for a `round` already marked finalized** (at-least-once retry protection). |
+| 14 | **Reconnect recovery (`sync` mid-round & post-round)** | `$connect` replaces old `connectionId` and closes old socket via `@connections DELETE`; `sync` restores `lobby` + active `countdown`/`progress` OR `results`. | Reconnect using the same `PartyTicket` with exponential backoff (`1s`, `2s`, `4s`), immediately send `{"action":"sync"}` on `Opened`, restore UI phase from returned `countdown`/`progress`/`results`. |
+| 15 | **Multi-round replay (`COMPLETED -> RUNNING`)** | Pressing `start` in `COMPLETED` resets `score`, `lastSeq`, `lastTapAtMs`, `badges`, increments `round`, clears stale `winnerId`. | When receiving higher `round` in `countdown`, clear previous round results/badges and reset local `_seq = 0`. |
+| 16 | **Idle heartbeat / TTL awareness** | API Gateway WebSocket idle timeout is 10 minutes (`echo` keeps socket alive if lobby sits idle `> 5m`); party TTL is 4 hours (`PARTY_EXPIRED`). | Send `{"action":"echo"}` every ~4 minutes only while idle in `LOBBY`; return to group screen cleanly on `PARTY_EXPIRED`. |
+| 17 | **Leaderboard historical read (`GET /leaderboard`)** | Account C exposes `AWS_IAM` Lambda Function URL `GET /leaderboard?groupId=...&nextToken=...` (cursor pagination). | **PENDING TEAM DECISION:** Await confirmation whether Chetan calls Account A AppSync proxy (`leaderboard(groupId)`) or invokes Account C Function URL directly via Cognito Identity Pool IAM. |

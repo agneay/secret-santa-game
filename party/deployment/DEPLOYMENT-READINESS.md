@@ -8,11 +8,35 @@
 ## 1. Pre-Deployment Gates (Human Action Required Before Deploying)
 
 1. **Merge Prerequisite PRs:**
-   - Merge PR #15 (`fix/party-finalization-reliability`) for H-1/M-1/M-2 finalization reliability.
-   - Merge the separate Account C region PR (`chore/account-c-region-ap-south-1`) so `party/cdk.json` defaults `region` to `ap-south-1` and `docs/integration-contracts.md` records `ap-south-1`.
+   - ~~Merge PR #15 (`fix/party-finalization-reliability`)~~ — **MERGED** (`5c900b4`). H-1/M-1/M-2 finalization reliability fixes and 70 unit/mocked-integration tests are on `origin/main`.
+   - Push and merge the separate Account C region PR (`chore/account-c-region-ap-south-1`) so `party/cdk.json` defaults `region` to `ap-south-1` and `docs/integration-contracts.md` records `ap-south-1` *(currently preserved locally in `stash@{0}`, not yet pushed/merged)*.
+   - Merge PR #17 (`chore/party-deployment-readiness`) after teammate review.
 2. **Non-Root IAM Deployment Identity:** Set up MFA on `root`, create `SecretSantaPartyDeployRole` + non-root MFA STS source profile `<NON_ROOT_PROFILE>` per [security/deployment-permissions-design.md](security/deployment-permissions-design.md).
 3. **AWS Budgets & Cost Alerts:** Create the `$10.00/mo` budget (`50%`/`80%`/`100%` actual + `100%` forecast alerts) per [security/aws-budget-and-cost-plan.md](security/aws-budget-and-cost-plan.md).
 4. **Teammate Inputs:** Obtain `<ACCOUNT_A_REVEAL_ROLE_ARN>` (and Unity `GET /leaderboard` auth decision) per [security/cross-account-access.md](security/cross-account-access.md).
+
+---
+
+## 1.1 Synthesized Resource Inventory (`stage=sandbox` / `stage=demo`, `ap-south-1`)
+
+Verified directly from `party/cdk.out/SecretSanta-sandbox-Party-{Data,Realtime}.template.json` via `npx cdk synth --strict -c region=ap-south-1`:
+
+| Logical Name / Group | AWS Resource Type | Region | Purpose | Estimated Cost Driver | Deletion / Retention (`sandbox` vs `demo`) |
+| --- | --- | --- | --- | --- | --- |
+| `PartyStateTable6DBE4BCD` | `AWS::DynamoDB::Table` | `ap-south-1` | Party META, player scores/hashes, `CONN#`, `GROUP#` lookup (`PAY_PER_REQUEST`, TTL `expiresAt`) | Read/Write Request Units (`$0` idle; low KB writes per tap/sync) | `sandbox`: `DESTROY` (`Del=Delete`); `demo`: `RETAIN`, `DeletionProtection=true`, PITR |
+| `LeaderboardTableEE164F4B` | `AWS::DynamoDB::Table` | `ap-south-1` | Finalized party results & badges per `groupId` / `userId` (`PAY_PER_REQUEST`) | Write Units on finalization; Read Units on `GET /leaderboard` | `sandbox`: `DESTROY` (`Del=Delete`); `demo`: `RETAIN`, `DeletionProtection=true`, PITR |
+| `PartyWebSocketApiA3347A41` | `AWS::ApiGatewayV2::Api` | `ap-south-1` | WebSocket API routing on `$request.body.action` | Connection minutes + WebSocket messages (32 KB increments) | Destroyed with stack |
+| `PartyWebSocketApiConnectAuthorizerC78C871F` | `AWS::ApiGatewayV2::Authorizer` | `ap-south-1` | `REQUEST` authorizer validating `party` + `token` on `$connect` | Authorizer Lambda invocations (once per socket connect) | Destroyed with stack |
+| `PartyWebSocketApi{connect,disconnect,echo,sync,start,tap}Route*` + `*Integration*` (6 + 6) | `AWS::ApiGatewayV2::Route` / `Integration` | `ap-south-1` | Wire `$connect`, `$disconnect`, `echo`, `sync`, `start`, `tap` to Lambdas | Included in WebSocket message pricing | Destroyed with stack |
+| `PartyWebSocketProdStage88702E0D` | `AWS::ApiGatewayV2::Stage` | `ap-south-1` | `prod` stage (`rateLimit: 100`, `burstLimit: 200`, safe access logs without `$context.queryString`) | Access log ingestion (`<= 50 KB` free/low per session) | Destroyed with stack |
+| `PartyWebSocket{Authorizer,Connect,Disconnect,Echo,Sync,Start,Tap}Fn` (7) | `AWS::Lambda::Function` | `ap-south-1` | Node.js 22 ARM64 WebSocket handlers (`256 MB`) | Requests + GB-seconds (`1M` reqs / `400k` GB-s Free Tier) | Destroyed with stack |
+| `RoundTimerFinalizeFn5BB569B2` | `AWS::Lambda::Function` | `ap-south-1` | Step Functions finalizer + `record_failure` Catch handler (`256 MB`, `nodejs22.x`, `arm64`) | Invoked once at round end (+ retries on failure) | Destroyed with stack |
+| `PartyHttpApi{CreateParty,Leaderboard}Fn` (2) | `AWS::Lambda::Function` | `ap-south-1` | HTTP `POST /party` & `GET /leaderboard` (`256 MB`, `nodejs22.x`, `arm64`) | Minimal (once per group party creation + leaderboard views) | Destroyed with stack |
+| `PartyHttpApi{CreateParty,Leaderboard}FnFunctionUrl*` (2) | `AWS::Lambda::Url` | `ap-south-1` | HTTPS Function URLs (`AuthType: AWS_IAM`) | No separate URL surcharge beyond Lambda invocation | Destroyed with stack |
+| `RoundTimerStateMachineF63BB3B8` | `AWS::StepFunctions::StateMachine` | `ap-south-1` | `STANDARD` 60 s round timer + retries + `RecordFinalizeFailure` Catch | State transitions (~6 per round; `4,000`/mo always-free) | `sandbox`: `DESTROY`; `demo`: `DESTROY` (`RemovalPolicy.DESTROY` on machine, logs retained) |
+| `Party*FnServiceRole*` + `RoundTimerStateMachineRole` (11 + 11) | `AWS::IAM::Role` / `AWS::IAM::Policy` | Global (`670163018229`) | Least-privilege per-Lambda runtime roles & Step Functions role | `$0` (IAM has no charge) | Destroyed with stack |
+| `Party*FnLogs*`, `PartyWebSocketAccessLogs*`, `RoundTimerTimerLogs*` (12) | `AWS::Logs::LogGroup` | `ap-south-1` | Lambda JSON logs, WS stage access logs, SFN execution logs | Ingestion + storage (`5 GB` always-free ingestion) | `sandbox`: `7d` + `DESTROY`; `demo`: `30d` + `RETAIN` |
+| `*IntegrationPermission*`, Authorizer Permission, optional URL Permissions (7+) | `AWS::Lambda::Permission` | `ap-south-1` | Principal-scoped invoke grants (no `*` wildcard public invoke) | `$0` | Destroyed with stack |
 
 ---
 
