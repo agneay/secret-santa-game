@@ -21,3 +21,11 @@ All background music tracks were downloaded from [Pixabay](https://pixabay.com/m
 - `Assets/_Project/Art/Characters/Elf.glb` — Kenney Holiday Kit / 3D character asset (CC0 1.0 Universal, unused in current scenes; kept for reference)
 - `Assets/_Project/Art/Backgrounds/WinterWorkshop.png` & `Assets/_Project/Resources/*.png` — Custom/generated project art
 - `WinterSprites.cs` — Procedurally generated at runtime in C# (no external assets)
+
+## Fonts (`Assets/_Project/Resources/Fonts/`)
+
+- **Nunito** (SemiBold, ExtraBold, SemiBold Italic): body text. © The Nunito Project Authors, [SIL Open Font License 1.1](Licenses/OFL-Nunito.txt)
+- **Fredoka** (SemiBold): headings and buttons. © The Fredoka Project Authors, [SIL Open Font License 1.1](Licenses/OFL-Fredoka.txt)
+- **Mountains of Christmas** (Bold): the festive title. © Tart Workshop, [Apache License 2.0](Licenses/Apache-2.0-MountainsOfChristmas.txt)
+
+All three are Google Fonts, taken from the `@expo-google-fonts` npm packages.

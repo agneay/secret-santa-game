@@ -25,6 +25,19 @@ namespace SecretSanta.EditorTools
         [MenuItem("Secret Santa/Build/Android APK")]
         public static void BuildAndroid() => Build(BuildTarget.Android, AndroidOutput);
 
+        /// <summary>
+        /// Rebuilds every scene, then a Windows player for UI review. Run it with
+        /// <c>-uiSnapshots &lt;folder&gt;</c> to save screenshots of each screen at several sizes
+        /// (see SecretSanta.Dev.UiSnapshotRunner). Batch mode:
+        /// -executeMethod SecretSanta.EditorTools.BuildScripts.BuildSnapshotPlayer
+        /// </summary>
+        [MenuItem("Secret Santa/Build/UI Snapshot Player")]
+        public static void BuildSnapshotPlayer()
+        {
+            LobbySceneBuilder.BuildAll();
+            Build(BuildTarget.StandaloneWindows64, "Builds/Snapshots/SecretSanta.exe");
+        }
+
         static void Build(BuildTarget target, string output)
         {
             var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();

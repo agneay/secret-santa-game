@@ -26,30 +26,38 @@ namespace SecretSanta.EditorTools
         public static void Build()
         {
             var (scene, canvasGo) = NewUiScene();
-            var backdrop = canvasGo.transform.Find("WinterWorkshopBackdrop");
-            if (backdrop != null) backdrop.GetComponent<Image>().color = new Color(0.36f, 0.48f, 0.64f, 1f);
 
-            var card = GlassCardPanel("Card", canvasGo.transform, padding: 44, spacing: 22);
+            var card = GlassCardPanel("Card", canvasGo.transform, padding: 48, spacing: 20);
             var cardRect = (RectTransform)card.transform;
-            cardRect.anchorMin = cardRect.anchorMax = cardRect.pivot = new Vector2(0.5f, 0.5f);
-            cardRect.sizeDelta = new Vector2(780, 0);
             card.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            Frame(canvasGo.transform, cardRect, 820f);
 
-            var groupTitle = OnGlass(Label("GroupTitle", card.transform, "Reveal Night", 26, FontStyle.Italic), new Color(0.78f, 0.9f, 0.98f));
-            var heading = OnGlass(Label("Heading", card.transform, "Secret Santa Reveal", 46, FontStyle.Bold), Gold);
-            var receiver = OnGlass(Label("Receiver", card.transform, "", 34, FontStyle.Bold));
-            receiver.GetComponent<LayoutElement>().minHeight = 90;
-            var voiceStatus = OnGlass(Label("VoiceStatus", card.transform, "", 22, FontStyle.Italic), new Color(0.78f, 0.92f, 0.98f));
+            var top = Group("Top", card.transform, false, 4);
+            var groupTitle = OnGlass(Label("GroupTitle", top.transform, "Reveal Night", 24, FontStyle.Italic), UiPalette.Frost);
+            var heading = Title("Heading", top.transform, "Secret Santa Reveal", 84);
+            Entrance(top, UiEntrance.Mode.Stagger, 0.1f);
 
-            var row = Group("Buttons", card.transform, true, 16);
-            var revealBtn = Btn("Reveal", row.transform, "Unwrap Match");
-            revealBtn.GetComponent<Image>().color = new Color(0.14f, 0.48f, 0.74f, 0.95f);
-            var replayBtn = Btn("ReplayVoice", row.transform, "Replay Voice", 210);
-            var partyBtn = Btn("JoinParty", row.transform, "Join Live Party");
-            var backBtn = Btn("Back", card.transform, "Back to Lobby");
-            backBtn.GetComponent<Image>().color = new Color(0.18f, 0.28f, 0.38f, 0.92f);
+            // The big moment: the receiver's name, in a glowing plate
+            var plate = CardPanel("ReceiverPlate", card.transform, padding: 26, spacing: 6);
+            plate.GetComponent<GlassPanel>().fill = new Color(0.02f, 0.07f, 0.16f, 0.5f);
+            var receiver = Label("Receiver", plate.transform, "", 46, FontStyle.Bold);
+            receiver.font = DisplayFont;
+            OnGlass(receiver);
+            receiver.GetComponent<LayoutElement>().minHeight = 96;
+            var voiceStatus = OnGlass(Label("VoiceStatus", plate.transform, "", 22, FontStyle.Italic), UiPalette.Frost);
+            Entrance(plate, UiEntrance.Mode.Self, 0.3f);
 
-            var status = OnGlass(Label("Status", card.transform, "", 22));
+            var actions = Group("Actions", card.transform, false, 14);
+            var row = Row("Buttons", actions.transform, 700f, 14);
+            var revealBtn = Btn("Reveal", row.transform, "Unwrap match", look: ButtonLook.Gold);
+            revealBtn.gameObject.AddComponent<Pulse>();
+            var replayBtn = Btn("ReplayVoice", row.transform, "Replay voice", look: ButtonLook.Ice);
+            var partyBtn = Btn("JoinParty", row.transform, "Join live party", look: ButtonLook.Berry);
+            var backBtn = Btn("Back", actions.transform, "Back to lobby", look: ButtonLook.Glass);
+            Entrance(actions, UiEntrance.Mode.Stagger, 0.45f);
+
+            var status = OnGlass(Label("Status", card.transform, "", 22, FontStyle.Italic));
+            status.GetComponent<LayoutElement>().minHeight = 40;
 
             var burst = canvasGo.AddComponent<IceBurstTransition>();
             burst.card = cardRect;
