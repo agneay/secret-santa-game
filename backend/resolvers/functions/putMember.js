@@ -1,15 +1,19 @@
-// Pipeline function (Members table): adds the caller to the group. Joining twice is harmless.
+// Pipeline function (Members table): adds the caller to the group. Joining twice is harmless:
+// it refreshes the display name and keeps joinedAt and the chosen avatar.
 import { util } from '@aws-appsync/utils';
 
 export function request(ctx) {
   const claims = ctx.identity.claims || {};
   return {
-    operation: 'PutItem',
+    operation: 'UpdateItem',
     key: util.dynamodb.toMapValues({ groupId: ctx.args.groupId, userId: ctx.identity.sub }),
-    attributeValues: util.dynamodb.toMapValues({
-      displayName: claims.name || ctx.identity.username,
-      joinedAt: util.time.nowISO8601(),
-    }),
+    update: {
+      expression: 'SET displayName = :displayName, joinedAt = if_not_exists(joinedAt, :now)',
+      expressionValues: util.dynamodb.toMapValues({
+        ':displayName': claims.name || ctx.identity.username,
+        ':now': util.time.nowISO8601(),
+      }),
+    },
   };
 }
 
