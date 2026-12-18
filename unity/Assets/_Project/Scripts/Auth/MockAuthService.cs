@@ -16,6 +16,7 @@ namespace SecretSanta.Auth
         sealed class MockUser
         {
             public string Password;
+            public string Name;
             public bool Confirmed;
         }
 
@@ -23,11 +24,11 @@ namespace SecretSanta.Auth
 
         public bool IsMock => true;
 
-        public Task<AuthResult> SignUpAsync(string email, string password)
+        public Task<AuthResult> SignUpAsync(string email, string password, string displayName)
         {
             if (Users.ContainsKey(email))
                 return Done(AuthResult.Fail("An account with this email already exists."));
-            Users[email] = new MockUser { Password = password };
+            Users[email] = new MockUser { Password = password, Name = displayName };
             return Done(AuthResult.Confirm($"Mock mode: your code is {MockCode}."));
         }
 
@@ -49,7 +50,7 @@ namespace SecretSanta.Auth
             if (!user.Confirmed)
                 return Done(AuthResult.Confirm("Confirm your account with the code first."));
 
-            AuthSession.SetTokens(FakeIdToken(email), "mock-access-token", "mock-refresh-token", 3600);
+            AuthSession.SetTokens(FakeIdToken(email, user.Name), "mock-access-token", "mock-refresh-token", 3600);
             return Done(AuthResult.Ok("Signed in (mock)."));
         }
 
@@ -59,7 +60,7 @@ namespace SecretSanta.Auth
         public Task<AuthResult> RefreshAsync()
         {
             if (!AuthSession.IsSignedIn) return Done(AuthResult.Fail("Not signed in."));
-            AuthSession.SetTokens(FakeIdToken(AuthSession.Email), "mock-access-token", null, 3600);
+            AuthSession.SetTokens(FakeIdToken(AuthSession.Email, AuthSession.DisplayName), "mock-access-token", null, 3600);
             return Done(AuthResult.Ok("Refreshed (mock)."));
         }
 
@@ -67,13 +68,14 @@ namespace SecretSanta.Auth
 
         static Task<AuthResult> Done(AuthResult r) => Task.FromResult(r);
 
-        static string FakeIdToken(string email)
+        static string FakeIdToken(string email, string name)
         {
             var header = new JObject { ["alg"] = "none", ["typ"] = "JWT" };
             var payload = new JObject
             {
                 ["sub"] = "mock-" + email.ToLowerInvariant(),
                 ["email"] = email,
+                ["name"] = name ?? "",
                 ["exp"] = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()
             };
             return Jwt.ToBase64Url(header.ToString()) + "." + Jwt.ToBase64Url(payload.ToString()) + ".";

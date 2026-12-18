@@ -31,7 +31,7 @@ namespace SecretSanta.Auth
     public interface IAuthService
     {
         bool IsMock { get; }
-        Task<AuthResult> SignUpAsync(string email, string password);
+        Task<AuthResult> SignUpAsync(string email, string password, string displayName);
         Task<AuthResult> ConfirmSignUpAsync(string email, string code);
         Task<AuthResult> ResendCodeAsync(string email);
         Task<AuthResult> SignInAsync(string email, string password);

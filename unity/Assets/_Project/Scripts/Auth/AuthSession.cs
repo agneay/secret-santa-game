@@ -16,6 +16,7 @@ namespace SecretSanta.Auth
         public static DateTime ExpiresAtUtc { get; private set; }
         public static string UserId { get; private set; }   // Cognito "sub"
         public static string Email { get; private set; }
+        public static string DisplayName { get; private set; }
 
         public static bool IsSignedIn => !string.IsNullOrEmpty(IdToken);
         public static bool NeedsRefresh => IsSignedIn && DateTime.UtcNow > ExpiresAtUtc.AddMinutes(-5);
@@ -33,14 +34,15 @@ namespace SecretSanta.Auth
             var claims = Jwt.DecodePayload(idToken);
             UserId = (string)claims["sub"];
             Email = (string)claims["email"];
+            DisplayName = (string)claims["name"];
 
-            Debug.Log($"[Auth] Signed in as {Email} (user id {UserId})");
+            Debug.Log($"[Auth] Signed in (user id {UserId})");
             Changed?.Invoke();
         }
 
         public static void Clear()
         {
-            IdToken = AccessToken = RefreshToken = UserId = Email = null;
+            IdToken = AccessToken = RefreshToken = UserId = Email = DisplayName = null;
             ExpiresAtUtc = default;
             Changed?.Invoke();
         }

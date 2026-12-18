@@ -15,6 +15,7 @@ namespace SecretSanta.Features.SignIn
     public sealed class SignInScreen : MonoBehaviour
     {
         [Header("Inputs")]
+        public InputField nameInput;
         public InputField emailInput;
         public InputField passwordInput;
         public InputField codeInput;
@@ -59,6 +60,7 @@ namespace SecretSanta.Features.SignIn
         Camera _camera;
 
         string Email => emailInput.text.Trim();
+        string DisplayName => nameInput != null ? nameInput.text.Trim() : "";
 
         void Awake()
         {
@@ -100,11 +102,11 @@ namespace SecretSanta.Features.SignIn
 
         async void OnSignUp()
         {
-            if (!CheckEmail() || !CheckPassword(passwordInput.text, isNew: true)) { Shake(); return; }
+            if (!CheckName() || !CheckEmail() || !CheckPassword(passwordInput.text, isNew: true)) { Shake(); return; }
 
             // A successful sign-up moves to the next panel through the ice-burst transition
             _burstOnNextPanel = true;
-            var result = await Run(() => _auth.SignUpAsync(Email, passwordInput.text));
+            var result = await Run(() => _auth.SignUpAsync(Email, passwordInput.text, DisplayName));
             _burstOnNextPanel = false;
             if (result.Status == AuthStatus.Error) Shake();
         }
@@ -253,6 +255,13 @@ namespace SecretSanta.Features.SignIn
         {
             statusText.text = message;
             statusText.color = isError ? ErrorColor : InfoColor;
+        }
+
+        bool CheckName()
+        {
+            if (DisplayName.Length > 0) return true;
+            SetStatus("Enter your display name.", true);
+            return false;
         }
 
         bool CheckEmail()

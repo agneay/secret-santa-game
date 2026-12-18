@@ -28,14 +28,16 @@ namespace SecretSanta.Auth
 
         public bool IsMock => false;
 
-        public async Task<AuthResult> SignUpAsync(string email, string password)
+        public async Task<AuthResult> SignUpAsync(string email, string password, string displayName)
         {
             var (body, error) = await Call("SignUp", new JObject
             {
                 ["ClientId"] = _config.cognitoAppClientId,
                 ["Username"] = email,
                 ["Password"] = password,
-                ["UserAttributes"] = new JArray(new JObject { ["Name"] = "email", ["Value"] = email })
+                ["UserAttributes"] = new JArray(
+                    new JObject { ["Name"] = "email", ["Value"] = email },
+                    new JObject { ["Name"] = "name", ["Value"] = displayName })
             });
             if (error != null) return error;
 

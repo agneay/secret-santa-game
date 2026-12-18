@@ -41,6 +41,7 @@ namespace SecretSanta.EditorTools
 
             // Sign in / sign up
             var credentials = Group("CredentialsPanel", card.transform, false);
+            var nameInput = OnGlass(Input("Name", credentials.transform, "Display name (for new accounts)", InputField.ContentType.Name));
             var email = OnGlass(Input("Email", credentials.transform, "Email", InputField.ContentType.EmailAddress));
             var password = OnGlass(Input("Password", credentials.transform, "Password", InputField.ContentType.Password));
             var row1 = Group("Buttons", credentials.transform, true);
@@ -78,6 +79,7 @@ namespace SecretSanta.EditorTools
 
             // Wire the screen
             var screen = canvasGo.AddComponent<SignInScreen>();
+            screen.nameInput = nameInput;
             screen.emailInput = email;
             screen.passwordInput = password;
             screen.codeInput = code;
