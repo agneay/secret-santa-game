@@ -1,7 +1,7 @@
 import { PollyClient, SynthesizeSpeechCommand } from '@aws-sdk/client-polly';
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { voiceKey, VoiceRequest } from './shared';
+import { santaSsml, voiceKey, VoiceRequest } from './shared';
 
 const polly = new PollyClient({});
 const s3 = new S3Client({});
@@ -14,7 +14,8 @@ export async function getVoice(r: VoiceRequest): Promise<{ url: string; expiresA
   if (!(await exists(Bucket, Key))) {
     const speech = await polly.send(
       new SynthesizeSpeechCommand({
-        Text: r.text,
+        Text: santaSsml(r.text),
+        TextType: 'ssml',
         OutputFormat: 'mp3',
         VoiceId: process.env.VOICE_ID as never,
         Engine: 'standard',
