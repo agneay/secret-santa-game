@@ -52,6 +52,11 @@ function pipelineCode(stash: Record<string, unknown> = {}): Code {
 }
 
 export class ApiStack extends Stack {
+  /** The game's GraphQL API. The reveal workflow calls its IAM-only openParty mutation. */
+  public readonly api: GraphqlApi;
+  /** Alarm notifications, when -c alarmEmail is set. Shared with the reveal workflow's alarm. */
+  public readonly alarmTopic?: Topic;
+
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
     const { config, tables } = props;
@@ -117,6 +122,7 @@ export class ApiStack extends Stack {
         PARTY_TICKETS_TABLE: tables.partyTickets.tableName,
       },
     });
+    this.api = api;
 
     const groupsDs = api.addDynamoDbDataSource('GroupsTable', tables.groups);
     const membersDs = api.addDynamoDbDataSource('MembersTable', tables.members);
@@ -270,6 +276,7 @@ export class ApiStack extends Stack {
     // ---------- Alarms ----------
     const alarmTopic = config.alarmEmail ? new Topic(this, 'Alarms') : undefined;
     if (alarmTopic) alarmTopic.addSubscription(new EmailSubscription(config.alarmEmail));
+    this.alarmTopic = alarmTopic;
     const alarm = (name: string, metric: Metric, description: string) => {
       const a = new Alarm(this, name, {
         metric,
