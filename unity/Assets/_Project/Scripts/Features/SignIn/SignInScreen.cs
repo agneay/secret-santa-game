@@ -4,6 +4,7 @@ using SecretSanta.Analytics;
 using SecretSanta.Auth;
 using SecretSanta.Features.Lobby;
 using UnityEngine;
+using SecretSanta.Ui;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -204,7 +205,7 @@ namespace SecretSanta.Features.SignIn
         {
             if (!AuthSession.IsSignedIn) return;
             if (Application.CanStreamedLevelBeLoaded(LobbyScreen.SceneName))
-                SceneManager.LoadScene(LobbyScreen.SceneName);
+                SnowSwirl.LoadScene(LobbyScreen.SceneName);
             else
                 SetStatus("The Lobby scene isn't in Build Settings. Run Secret Santa > Rebuild All Scenes.", true);
         }

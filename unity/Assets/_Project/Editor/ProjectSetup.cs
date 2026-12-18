@@ -54,8 +54,25 @@ namespace SecretSanta.EditorTools
                 PlayerSettings.WebGL.decompressionFallback = false;
 
             EnsureConfigAssets();
+            EnsureAvatarSprites();
 
             if (verbose) Debug.Log("[Setup] Project settings applied.");
+        }
+
+        static void EnsureAvatarSprites()
+        {
+            const string folder = "Assets/_Project/Resources/Avatars";
+            if (!AssetDatabase.IsValidFolder(folder)) return;
+            foreach (var guid in AssetDatabase.FindAssets("t:Texture2D", new[] { folder }))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                if (AssetImporter.GetAtPath(path) is TextureImporter ti && ti.textureType != TextureImporterType.Sprite)
+                {
+                    ti.textureType = TextureImporterType.Sprite;
+                    ti.spriteImportMode = SpriteImportMode.Single;
+                    ti.SaveAndReimport();
+                }
+            }
         }
 
         static void EnsureConfigAssets()

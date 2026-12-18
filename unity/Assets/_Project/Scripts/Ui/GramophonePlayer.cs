@@ -102,10 +102,19 @@ namespace SecretSanta.Ui
         {
             var isLobby = FindAnyObjectByType<SecretSanta.Features.Lobby.LobbyScreen>() != null;
 
+            // Everything sits in one bottom-left dock, so it can shrink on small screens
+            var dockGo = new GameObject("GramophoneDock", typeof(RectTransform));
+            dockGo.transform.SetParent(transform, false);
+            var dock = (RectTransform)dockGo.transform;
+            dock.anchorMin = dock.anchorMax = dock.pivot = Vector2.zero;
+            dock.sizeDelta = isLobby ? new Vector2(400f, 90f) : new Vector2(400f, 190f);
+            dock.anchoredPosition = Vector2.zero;
+            if (!isLobby) dockGo.AddComponent<DockScaler>();
+
             if (!isLobby)
             {
                 var plate = new GameObject("GramophoneBackplate", typeof(RectTransform), typeof(Image));
-                plate.transform.SetParent(transform, false);
+                plate.transform.SetParent(dock, false);
                 var plateImg = plate.GetComponent<Image>();
                 plateImg.sprite = WinterSprites.SoftPanel;
                 plateImg.type = Image.Type.Sliced;
@@ -119,7 +128,7 @@ namespace SecretSanta.Ui
             }
 
             var panel = new GameObject("GramophonePanel", typeof(RectTransform), typeof(Image));
-            panel.transform.SetParent(transform, false);
+            panel.transform.SetParent(dock, false);
             var panelImg = panel.GetComponent<Image>();
             panelImg.sprite = WinterSprites.GlassPanel;
             panelImg.type = Image.Type.Sliced;
@@ -168,7 +177,7 @@ namespace SecretSanta.Ui
             _armRect.anchoredPosition = isLobby ? new Vector2(58f, 20f) : new Vector2(124f, 46f);
 
             // Track title & hint
-            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var font = UiFonts.Bold;
             _titleText = MakeText(panel.transform, "TrackTitle", font, isLobby ? 15 : 18, FontStyle.Bold, new Color(0.95f, 0.99f, 1f));
             _titleText.rectTransform.anchorMin = _titleText.rectTransform.anchorMax = new Vector2(0f, 1f);
             _titleText.rectTransform.pivot = new Vector2(0f, 1f);
@@ -360,9 +369,9 @@ namespace SecretSanta.Ui
             var go = new GameObject(name, typeof(RectTransform), typeof(Text));
             go.transform.SetParent(parent, false);
             var t = go.GetComponent<Text>();
-            t.font = font;
+            t.font = style == FontStyle.Italic ? UiFonts.Italic : font;
             t.fontSize = size;
-            t.fontStyle = style;
+            t.fontStyle = FontStyle.Normal;
             t.color = color;
             t.raycastTarget = false;
             var s = go.AddComponent<Shadow>();

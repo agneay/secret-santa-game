@@ -56,12 +56,4 @@ namespace SecretSanta.Ui
 
         void Play(string clip) { if (_animation != null && _animation.GetClip(clip) != null) _animation.Play(clip); }
     }
-
-    [RequireComponent(typeof(Button))]
-    public sealed class ElfButtonTrigger : MonoBehaviour, IPointerEnterHandler, IPointerClickHandler
-    {
-        ElfButtonStage Stage => GetComponentInParent<Canvas>()?.GetComponent<ElfButtonStage>();
-        public void OnPointerEnter(PointerEventData e) => Stage?.Visit((RectTransform)transform, false);
-        public void OnPointerClick(PointerEventData e) => Stage?.Visit((RectTransform)transform, true);
-    }
 }

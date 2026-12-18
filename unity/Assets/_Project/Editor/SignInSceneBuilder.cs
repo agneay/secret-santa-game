@@ -27,55 +27,59 @@ namespace SecretSanta.EditorTools
         {
             var (scene, canvasGo) = NewUiScene();
 
-            // Card in the middle of the screen
-            var card = GlassCardPanel("Card", canvasGo.transform, padding: 40, spacing: 20);
+            // Icy card, centred, max 760 wide, scaled to fit short screens
+            var card = GlassCardPanel("Card", canvasGo.transform, padding: 44, spacing: 18);
             var cardRect = (RectTransform)card.transform;
-            cardRect.anchorMin = cardRect.anchorMax = cardRect.pivot = new Vector2(0.5f, 0.5f);
-            cardRect.sizeDelta = new Vector2(760, 0);
             card.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            Frame(canvasGo.transform, cardRect, 760f);
 
-            var title = OnGlass(Label("Title", card.transform, "Secret Santa", 52, FontStyle.Bold), Gold);
-            OnGlass(Label("Subtitle", card.transform, "Gather your favourite people. Make the reveal magical.", 22,
-                FontStyle.Italic));
-            var mode = OnGlass(Label("Mode", card.transform, "", 22, FontStyle.Italic), new Color(0.78f, 0.9f, 0.98f));
+            var header = Group("Header", card.transform, false, 2);
+            Title("Title", header.transform, "Secret Santa", 96);
+            OnGlass(Label("Subtitle", header.transform, "Gather your favourite people. Make the reveal magical.", 24,
+                FontStyle.Italic), UiPalette.Frost);
+            var mode = OnGlass(Label("Mode", header.transform, "", 18, FontStyle.Italic), new Color(0.7f, 0.86f, 0.98f, 0.8f));
+            Entrance(header, UiEntrance.Mode.Stagger, 0.1f);
 
             // Sign in / sign up
-            var credentials = Group("CredentialsPanel", card.transform, false);
-            var nameInput = OnGlass(Input("Name", credentials.transform, "Display name (for new accounts)", InputField.ContentType.Name));
-            var email = OnGlass(Input("Email", credentials.transform, "Email", InputField.ContentType.EmailAddress));
-            var password = OnGlass(Input("Password", credentials.transform, "Password", InputField.ContentType.Password));
-            var row1 = Group("Buttons", credentials.transform, true);
-            var signIn = Btn("SignIn", row1.transform, "Sign in");
-            var signUp = Btn("SignUp", row1.transform, "Create account");
-            signUp.GetComponent<Image>().color = new Color(0.14f, 0.48f, 0.74f, 0.95f);
+            var credentials = Group("CredentialsPanel", card.transform, false, 14);
+            var nameInput = Input("Name", credentials.transform, "Display name (for new accounts)", InputField.ContentType.Name);
+            var email = Input("Email", credentials.transform, "Email", InputField.ContentType.EmailAddress);
+            var password = Input("Password", credentials.transform, "Password", InputField.ContentType.Password);
+            var row1 = Row("Buttons", credentials.transform, 520f, 14);
+            var signIn = Btn("SignIn", row1.transform, "Sign in", look: ButtonLook.Gold);
+            var signUp = Btn("SignUp", row1.transform, "Create account", look: ButtonLook.Berry);
             signUp.gameObject.AddComponent<FrostShatterOnClick>();
-
+            Entrance(credentials, UiEntrance.Mode.Stagger, 0.25f);
 
             // Confirm code
-            var confirm = Group("ConfirmPanel", card.transform, false);
-            OnGlass(Label("ConfirmHint", confirm.transform, "Enter the code we emailed you"));
-            var code = OnGlassInput("Code", confirm.transform, "6-digit code", InputField.ContentType.IntegerNumber);
-            var row2 = Group("Buttons", confirm.transform, true);
-            var confirmBtn = Btn("Confirm", row2.transform, "Confirm");
-            var resend = Btn("Resend", row2.transform, "Resend code");
-            var back = Btn("Back", confirm.transform, "Back");
+            var confirm = Group("ConfirmPanel", card.transform, false, 14);
+            OnGlass(Label("ConfirmHint", confirm.transform, "Enter the code we emailed you", 26));
+            var code = Input("Code", confirm.transform, "6-digit code", InputField.ContentType.IntegerNumber);
+            var row2 = Row("Buttons", confirm.transform, 520f, 14);
+            var confirmBtn = Btn("Confirm", row2.transform, "Confirm", look: ButtonLook.Gold);
+            var resend = Btn("Resend", row2.transform, "Resend code", look: ButtonLook.Ice);
+            var back = Btn("Back", confirm.transform, "Back", look: ButtonLook.Glass);
+            Entrance(confirm);
 
             // First-time password for admin-created test users
-            var newPw = Group("NewPasswordPanel", card.transform, false);
-            OnGlass(Label("NewPasswordHint", newPw.transform, "Choose a new password"));
-            var newPwInput = OnGlassInput("NewPassword", newPw.transform, "New password", InputField.ContentType.Password);
-            var setPw = Btn("SetPassword", newPw.transform, "Set password and sign in");
+            var newPw = Group("NewPasswordPanel", card.transform, false, 14);
+            OnGlass(Label("NewPasswordHint", newPw.transform, "Choose a new password", 26));
+            var newPwInput = Input("NewPassword", newPw.transform, "New password", InputField.ContentType.Password);
+            var setPw = Btn("SetPassword", newPw.transform, "Set password and sign in", look: ButtonLook.Gold);
+            Entrance(newPw);
 
             // Signed in
-            var signedIn = Group("SignedInPanel", card.transform, false);
-            var user = OnGlass(Label("User", signedIn.transform, ""));
-            user.GetComponent<LayoutElement>().minHeight = 130;
-            var row3 = Group("Buttons", signedIn.transform, true);
-            var continueBtn = Btn("Continue", row3.transform, "Continue");
-            var signOut = Btn("SignOut", row3.transform, "Sign out");
+            var signedIn = Group("SignedInPanel", card.transform, false, 14);
+            var user = OnGlass(Label("User", signedIn.transform, "", 26));
+            user.GetComponent<LayoutElement>().minHeight = 120;
+            var row3 = Row("Buttons", signedIn.transform, 520f, 14);
+            var continueBtn = Btn("Continue", row3.transform, "Continue", look: ButtonLook.Gold);
+            continueBtn.gameObject.AddComponent<Pulse>();
+            var signOut = Btn("SignOut", row3.transform, "Sign out", look: ButtonLook.Glass);
+            Entrance(signedIn);
 
-            var status = OnGlass(Label("Status", card.transform, "", 23));
-            status.GetComponent<LayoutElement>().minHeight = 60;
+            var status = OnGlass(Label("Status", card.transform, "", 22, FontStyle.Italic));
+            status.GetComponent<LayoutElement>().minHeight = 44;
 
             // Wire the screen
             var screen = canvasGo.AddComponent<SignInScreen>();
@@ -106,6 +110,7 @@ namespace SecretSanta.EditorTools
             screen.iceBurst = burst;
             var backdrop = canvasGo.transform.Find("WinterWorkshopBackdrop");
             if (backdrop != null) screen.backdropImage = backdrop.GetComponent<Image>();
+            screen.postSignUpBackdropTint = new Color(0.78f, 0.9f, 1f, 1f);
 
             confirm.SetActive(false);
             newPw.SetActive(false);
@@ -113,9 +118,5 @@ namespace SecretSanta.EditorTools
 
             SaveScene(scene, ScenePath, 0);
         }
-
-        static InputField OnGlassInput(string name, Transform parent, string placeholder, InputField.ContentType type) =>
-            OnGlass(Input(name, parent, placeholder, type));
-
     }
 }

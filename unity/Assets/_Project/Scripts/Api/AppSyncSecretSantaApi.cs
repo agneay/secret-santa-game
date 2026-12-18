@@ -54,6 +54,10 @@ namespace SecretSanta.Api
             "mutation SetRevealAt($groupId: ID!, $revealAt: AWSDateTime!) { " +
             "setRevealAt(groupId: $groupId, revealAt: $revealAt) { " + GroupFields + " } }";
 
+        const string SetAvatarMutation =
+            "mutation SetAvatar($groupId: ID!, $avatarKey: String!) { " +
+            "setAvatar(groupId: $groupId, avatarKey: $avatarKey) { " + GroupFields + " } }";
+
         const string MyAssignmentQuery =
             "query MyAssignment($groupId: ID!) { myAssignment(groupId: $groupId) { groupId giverId receiverId receiverName } }";
 
@@ -62,6 +66,9 @@ namespace SecretSanta.Api
 
         const string MyVoiceLineQuery =
             "query MyVoiceLine($groupId: ID!) { myVoiceLine(groupId: $groupId) { url expiresAt } }";
+
+        const string LeaderboardQuery =
+            "query Leaderboard($groupId: ID!) { leaderboard(groupId: $groupId) { userId displayName score badges } }";
 
         const string OnGroupUpdatedSubscription =
             "subscription OnGroupUpdated($groupId: ID!) { onGroupUpdated(groupId: $groupId) { " + GroupFields + " } }";
@@ -110,6 +117,9 @@ namespace SecretSanta.Api
         public Task<Group> SetRevealAtAsync(string groupId, string revealAtIso) =>
             _gql.ExecuteAsync<Group>(SetRevealAtMutation, new { groupId, revealAt = revealAtIso }, "setRevealAt");
 
+        public Task<Group> SetAvatarAsync(string groupId, string avatarKey) =>
+            _gql.ExecuteAsync<Group>(SetAvatarMutation, new { groupId, avatarKey }, "setAvatar");
+
         public Task<Assignment> MyAssignmentAsync(string groupId) =>
             _gql.ExecuteAsync<Assignment>(MyAssignmentQuery, new { groupId }, "myAssignment");
 
@@ -118,6 +128,9 @@ namespace SecretSanta.Api
 
         public Task<VoiceLine> MyVoiceLineAsync(string groupId) =>
             _gql.ExecuteAsync<VoiceLine>(MyVoiceLineQuery, new { groupId }, "myVoiceLine");
+
+        public async Task<List<LeaderboardEntry>> LeaderboardAsync(string groupId) =>
+            await _gql.ExecuteAsync<List<LeaderboardEntry>>(LeaderboardQuery, new { groupId }, "leaderboard") ?? new List<LeaderboardEntry>();
 
         public IDisposable SubscribeToGroup(string groupId, Action<Group> onUpdate, Action<string> onError) =>
             _realtime.Subscribe(OnGroupUpdatedSubscription, new { groupId },
