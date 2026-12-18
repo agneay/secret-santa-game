@@ -1,5 +1,6 @@
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { askGemini } from './gemini';
 import { curatedIdeas, ideasCacheKey, ideasPrompt, IdeasRequest, parseModelIdeas } from './shared';
 
 const bedrock = new BedrockRuntimeClient({});
@@ -23,7 +24,17 @@ export async function getIdeas(r: IdeasRequest): Promise<{ ideas: string[] }> {
       console.error(JSON.stringify({ event: 'ideas_bedrock_error', attempt, error: (err as Error).name }));
     }
   }
-  if (!ideas) return { ideas: curatedIdeas(r) }; // don't cache the fallback, so the next call tries Bedrock again
+  if (!ideas && process.env.GEMINI_SECRET_ARN) {
+    // Bedrock is blocked in this project for now (account-level), so try Gemini once.
+    try {
+      ideas = parseModelIdeas(await askGemini(ideasPrompt(r)), r);
+      if (!ideas) console.warn(JSON.stringify({ event: 'ideas_gemini_invalid_output' }));
+      else console.log(JSON.stringify({ event: 'ideas_source', source: 'gemini' }));
+    } catch (err) {
+      console.error(JSON.stringify({ event: 'ideas_gemini_error', error: (err as Error).name }));
+    }
+  }
+  if (!ideas) return { ideas: curatedIdeas(r) }; // don't cache the fallback, so the next call tries the models again
 
   await s3.send(new PutObjectCommand({ Bucket, Key, Body: JSON.stringify(ideas), ContentType: 'application/json' }));
   return { ideas };

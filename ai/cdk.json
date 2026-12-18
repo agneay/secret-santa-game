@@ -5,6 +5,8 @@
     "mock": "false",
     "modelId": "amazon.nova-micro-v1:0",
     "voiceId": "Matthew",
+    "geminiFallback": "false",
+    "geminiModel": "gemini-3.5-flash-lite",
     "callerAccountId": "",
     "callerRoleArns": ""
   }

@@ -8,7 +8,7 @@ Agneay's backend calls `${aiBaseUrl}/ideas` and `${aiBaseUrl}/voice`.
 
 | Route | What it does |
 | --- | --- |
-| `POST /ideas` | Bedrock (Amazon Nova Micro, max 400 output tokens): at most 5 ideas, each within budget. Output is validated; one retry, then a curated list. Good answers are cached in S3 for 24 hours. |
+| `POST /ideas` | Bedrock (Amazon Nova Micro, max 400 output tokens): at most 5 ideas, each within budget. Output is validated; one retry, then (if enabled) one Gemini call, then a curated list. Good answers are cached in S3 for 24 hours. |
 | `POST /voice` | Polly (standard voice) → MP3 in a private S3 bucket under `voice/<group>/<player>/<text hash>.mp3`. Repeat calls reuse the clip and return a fresh presigned link that lasts 1 hour. |
 
 Tooling matches `backend/`: CDK in TypeScript, Node.js 22 on Arm. Region: **ap-southeast-2**, the only Region account D allows (taken from your profile; override with `-c region=`).
@@ -38,6 +38,34 @@ npm run smoke -- <AiBaseUrl>                          # signed calls work, unsig
 | `voiceId` | Default `Matthew` (standard engine) |
 | `callerRoleArns` | Account A roles allowed to call, comma-separated. Preferred |
 | `callerAccountId` | Account A's ID; used only while no role ARNs are set |
+| `geminiFallback` | `true`: when Bedrock fails, try Google's Gemini API before the curated list. Creates a secret for the key. Default `false` |
+| `geminiModel` | Default `gemini-3.5-flash-lite` |
+
+## Gemini fallback (while Bedrock is blocked)
+
+Bedrock is blocked at account level in this project and in account A (models show
+`NOT_AUTHORIZED`, on-demand quotas are 0, Converse returns "Operation not allowed"). Only AWS
+Support can lift that. Until then, `/ideas` can fall back to Google's Gemini API. The order is
+Bedrock (2 tries) → Gemini (1 try, 8 s timeout) → curated list, and Gemini answers go through the
+same budget check and 24-hour cache as Bedrock's. Once AWS unblocks Bedrock, it takes over by
+itself; turn the flag off later to delete the secret.
+
+1. Create an API key in Google AI Studio (aistudio.google.com) with a Google account.
+2. Deploy with the flag:
+   ```powershell
+   npx cdk deploy -c geminiFallback=true -c callerRoleArns=<GiftIdeasRoleArn>,<VoiceLineRoleArn>,<RevealRoleArn>
+   ```
+3. Put the key in the secret named by the `GeminiSecretName` output. Use the Secrets Manager
+   console (Retrieve secret value → Edit → paste as plaintext), so the key never lands in
+   shell history or Git. Until you do, Gemini calls fail and `/ideas` returns the curated list.
+4. Check the logs for `{"event":"ideas_source","source":"gemini"}`.
+
+**Privacy:** on Gemini's free tier, Google may use prompts and responses to improve its products,
+and human reviewers may read them. Here the prompt is a player's wishlist and the budget (no names
+or IDs). The paid tier doesn't use them for training. Tell the team which tier you use.
+
+Secrets Manager costs about USD 0.40 a month for the one secret, plus Gemini usage if you're on
+the paid tier.
 
 ## Hand-over
 
