@@ -7,6 +7,7 @@ export type Stage = 'sandbox' | 'demo';
 const REGION_RE = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
 const ACCOUNT_RE = /^\d{12}$/;
 const ROLE_ARN_RE = /^arn:aws[a-z-]*:iam::\d{12}:role\/.+$/;
+const POLICY_ARN_RE = /^arn:aws[a-z-]*:iam::\d{12}:policy\/(?!.*[*?])[\w+=,.@/-]+$/;
 
 export interface PartyStageConfig {
   stage: Stage;
@@ -16,6 +17,7 @@ export interface PartyStageConfig {
   mock: boolean;
   callerRoleArns: string[];
   leaderboardCallerRoleArns: string[];
+  permissionsBoundaryArn?: string;
   stackPrefix: string;
   removalPolicy: RemovalPolicy;
   deletionProtection: boolean;
@@ -70,6 +72,14 @@ export function readStageConfig(scope: Construct): PartyStageConfig {
   const explicitLeaderboardRoles = parseRoleArnList(get('leaderboardCallerRoleArns'), 'leaderboardCallerRoleArns');
   const leaderboardCallerRoleArns = explicitLeaderboardRoles.length ? explicitLeaderboardRoles : callerRoleArns;
 
+  const rawPermissionsBoundaryArn = get('permissionsBoundaryArn');
+  if (rawPermissionsBoundaryArn && !POLICY_ARN_RE.test(rawPermissionsBoundaryArn)) {
+    throw new Error(
+      `Invalid IAM permissions boundary policy ARN "${rawPermissionsBoundaryArn}" in permissionsBoundaryArn. ` +
+        'Expected customer-managed policy ARN arn:aws:iam::<12-digit-account>:policy/<policy-name>.',
+    );
+  }
+
   const isDemo = stage === 'demo';
   return {
     stage,
@@ -79,6 +89,7 @@ export function readStageConfig(scope: Construct): PartyStageConfig {
     mock: get('mock') === 'true',
     callerRoleArns,
     leaderboardCallerRoleArns,
+    permissionsBoundaryArn: rawPermissionsBoundaryArn || undefined,
     stackPrefix: `SecretSanta-${stage}-Party`,
     removalPolicy: isDemo ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     deletionProtection: isDemo,

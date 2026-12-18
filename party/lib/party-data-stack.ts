@@ -4,6 +4,7 @@ import { Construct } from 'constructs';
 import { PartyStageConfig } from './config';
 import { LeaderboardTable } from './constructs/leaderboard-table';
 import { PartyStateTable } from './constructs/party-state-table';
+import { applyRuntimePermissionsBoundary } from './permissions-boundary';
 
 export interface PartyDataStackProps extends StackProps {
   config: PartyStageConfig;
@@ -16,6 +17,8 @@ export class PartyDataStack extends Stack {
   constructor(scope: Construct, id: string, props: PartyDataStackProps) {
     super(scope, id, props);
     const { config } = props;
+
+    applyRuntimePermissionsBoundary(this, config.permissionsBoundaryArn);
 
     const partyState = new PartyStateTable(this, 'PartyState', { config });
     const leaderboard = new LeaderboardTable(this, 'Leaderboard', { config });

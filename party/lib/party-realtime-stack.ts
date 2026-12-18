@@ -5,6 +5,7 @@ import { PartyStageConfig } from './config';
 import { PartyHttpApi } from './constructs/party-api';
 import { PartyRoundTimer } from './constructs/round-timer';
 import { PartyWebSocketApi } from './constructs/websocket-api';
+import { applyRuntimePermissionsBoundary } from './permissions-boundary';
 
 export interface PartyRealtimeStackProps extends StackProps {
   config: PartyStageConfig;
@@ -20,6 +21,8 @@ export class PartyRealtimeStack extends Stack {
   constructor(scope: Construct, id: string, props: PartyRealtimeStackProps) {
     super(scope, id, props);
     const { config, partyStateTable, leaderboardTable } = props;
+
+    applyRuntimePermissionsBoundary(this, config.permissionsBoundaryArn);
 
     this.webSocketApi = new PartyWebSocketApi(this, 'PartyWebSocket', {
       config,
@@ -81,6 +84,10 @@ export class PartyRealtimeStack extends Stack {
     new CfnOutput(this, 'AllowedLeaderboardCallers', {
       value: this.httpApi.allowedLeaderboardCallers,
       description: 'Cross-account principals allowed to call GET /leaderboard',
+    });
+    new CfnOutput(this, 'RuntimePermissionsBoundaryArn', {
+      value: config.permissionsBoundaryArn ?? 'none (not configured)',
+      description: 'Customer-managed IAM permissions boundary applied to Account C service roles',
     });
     new CfnOutput(this, 'PartyMode', {
       value: config.mock ? 'mock' : 'live',
