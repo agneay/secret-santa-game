@@ -157,16 +157,14 @@ The server owns the clock and the score; the client only reports taps.
 - **Broadcasts.** After a score update, the handler broadcasts progress only if the last
   broadcast was more than 250 ms ago (a conditional update on `lastBroadcastAt`).
   With 12 players this stays at about 4 broadcasts a second.
-- **End of round.** The Step Functions timer waits until `endsAt`, then the finalize step
-  freezes scores, picks the winner, writes the leaderboard and badges, and sends `results`.
-  Players can press `start` again for another round.
+- **End of round.** The Step Functions timer passes `{gameSessionId, partyId, groupId, round, endsAt}`, waits until `endsAt`, verifies `round` + `endsAt` conditionally on every state transition (`RUNNING -> FINALIZING -> COMPLETED`, so stale timers skip safely as `SKIPPED_STALE_ROUND`), freezes scores, writes the leaderboard and badges, and sends `results` (recording `resultsBroadcastAt` separately so failed pushes retry without rewriting leaderboard; if finalization retries exhaust, a `Catch` branch records `finalizeError`/`finalizeFailedAt` on `FINALIZING` for safe recovery). Players can press `start` again for another round.
 
 ## Data model (one table, on-demand)
 
 | pk | sk | Attributes |
 | --- | --- | --- |
 | `GROUP#<groupId>` | `PARTY` | `partyId` of the open party (lets `POST /party` be repeated safely) |
-| `PARTY#<partyId>` | `META` | `groupId`, `status` (LOBBY, COUNTDOWN, RUNNING, RESULTS), `round`, `startsAt`, `endsAt`, `lastBroadcastAt`, `expiresAt` |
+| `PARTY#<partyId>` | `META` | `groupId`, `status` (`LOBBY`, `RUNNING`, `FINALIZING`, `COMPLETED`), `round`, `startsAt`, `endsAt`, `lastBroadcastAtMs`, `resultsBroadcastAt`, `finalizeError`, `finalizeFailedAt`, `expiresAt` |
 | `PARTY#<partyId>` | `PLAYER#<userId>` | `tokenHash`, `connectionId`, `score`, `lastSeq` |
 | `CONN#<connectionId>` | `META` | `partyId`, `userId` (lets a route handler find its player in one read) |
 

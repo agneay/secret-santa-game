@@ -150,17 +150,20 @@ Broadcast once when the Step Functions 60-second round timer completes finalizat
 | `INVALID_TAP` / `INVALID_SEQ` | Non-integer or negative `n` / `seq` |
 | `DUPLICATE_SEQ` | Sequence already processed; advance `seq` monotonically |
 | `TAP_CONFLICT` | Rare concurrent tap update race; retry with next `seq` |
+| `TIMER_START_FAILED` | Step Functions timer failed to start; safe to retry `start` from `LOBBY` |
+| `FINALIZATION_RETRYABLE` | Round finalization hit a transient failure (`FINALIZING`); await recovery or `sync` |
 | `PARTY_EXPIRED` | Session TTL elapsed; return to group lobby |
 
 ---
 
-## 5. Client-Side State Transitions & Reconnection
+## 5. Client-Side State Transitions, Delivery Guarantees & Reconnection
 
 ```text
 CONNECTING --($connect + sync)--> LOBBY --(countdown)--> COUNTDOWN --(now >= startsAt)--> RUNNING --(results)--> COMPLETED --(start replay)--> COUNTDOWN
 ```
 
 - **Reconnection:** Reconnect with exponential backoff (e.g., 1 s, 2 s, 4 s) using the **same** `{ gameSessionId, endpoint, playerSessionId }` ticket. `$connect` atomically replaces the old `connectionId`, closes the superseded socket via `@connections DELETE`, and Unity should immediately send `{"action":"sync"}` to restore current state (`lobby` + active `countdown`/`progress` or `results`). Keep `seq` monotonically increasing within a round (`seq` resets cleanly on a new round started from `COMPLETED`).
+- **Results Delivery Guarantee (At-Least-Once / Retryable):** The server commits leaderboard standings (`COMPLETED`) separately from `results` push delivery (`resultsBroadcastAt`). If a push fails partway, Step Functions retries delivering `results` without rewriting scores, and any reconnecting client calling `sync` immediately pulls `results` once `COMPLETED` is persisted. Treat duplicate `results` frames for the same `round` as idempotent in Unity.
 - **Heartbeat:** API Gateway WebSocket idle timeout is 10 minutes; a 60-second round with 250 ms tap batches needs no extra heartbeat, though clients idle in lobby for > 5 minutes can send a lightweight `echo` if needed.
 
 ---

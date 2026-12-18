@@ -26,6 +26,16 @@ export interface PartyMetaItem {
   timerExecutionArn?: string;
   winnerId?: string | null;
   finalizedAt?: string;
+  resultsBroadcastAt?: string;
+  resultsBroadcastSummary?: {
+    total: number;
+    sent: number;
+    gone: number;
+    failed: number;
+  };
+  finalizeAttempts?: number;
+  finalizeError?: string;
+  finalizeFailedAt?: string;
   createdAt: string;
   updatedAt: string;
   expiresAt: number;

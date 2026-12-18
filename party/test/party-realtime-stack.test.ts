@@ -89,6 +89,13 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
         Level: 'ERROR',
       },
     });
+    const smRes = Object.values(sandboxRealtime.findResources('AWS::StepFunctions::StateMachine'))[0];
+    const defStr = JSON.stringify(smRes.Properties.DefinitionString);
+    expect(defStr).toContain('WaitUntilEndsAt');
+    expect(defStr).toContain('FinalizeRound');
+    expect(defStr).toContain('RecordFinalizeFailure');
+    expect(defStr).toContain('FinalizationFailed');
+    expect(defStr).toContain('States.ALL');
 
     // Both Function URLs use AWS_IAM; zero NONE auth Function URLs exist.
     sandboxRealtime.resourceCountIs('AWS::Lambda::Url', 2);
