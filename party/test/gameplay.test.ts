@@ -288,7 +288,7 @@ describe('start & tap route edge cases', () => {
     expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(6);
     expect(frames.at(-1)).toMatchObject({ type: 'progress', scores: { 'u-1': 6 } });
 
-    // Rapid jittery batch 40ms later is NOT dropped; elapsed cap allows ceil(0.04 * 24) = 1 tap.
+    // Rapid spam 40ms later after emptying the 6-tap bucket yields <1 refilled token -> 429 RATE_LIMITED (zero extra taps).
     const countAfterFirst = frames.length;
     const rapidBurst = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 6, seq: 2 })), {
       ddb,
@@ -296,23 +296,23 @@ describe('start & tap route edge cases', () => {
       createSender,
       now: () => new Date(startsAtMs + 1040),
     });
-    expect(rapidBurst).toEqual({ statusCode: 200 });
-    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(7);
-    expect(frames.length).toBe(countAfterFirst); // Throttled within 250ms broadcast window!
+    expect(rapidBurst).toMatchObject({ statusCode: 429 });
+    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(6);
+    expect(frames.at(-1)).toMatchObject({ type: 'error', code: 'RATE_LIMITED' });
 
-    // Batch 200ms later (at +1240ms) allows min(4, 6, ceil(0.2 * 24)=5) = 4, still within 250ms broadcast throttle.
-    const throttledOk = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 4, seq: 3 })), {
+    // Jittery batch 200ms after first tap (at +1200ms) has floor(0.2 * 24) = 4 tokens available -> accepted, broadcast still throttled.
+    const throttledOk = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 4, seq: 2 })), {
       ddb,
       tableName: 'S',
       createSender,
-      now: () => new Date(startsAtMs + 1240),
+      now: () => new Date(startsAtMs + 1200),
     });
     expect(throttledOk).toEqual({ statusCode: 200 });
-    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(11);
-    expect(frames.length).toBe(countAfterFirst);
+    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(10);
+    expect(frames.length).toBe(countAfterFirst + 1); // Only the 429 error frame; progress still throttled.
 
-    // Replay seq <= 3 rejected.
-    const replay = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 3, seq: 3 })), {
+    // Replay seq <= 2 rejected.
+    const replay = await handleTap(wsMsgEvent('c-1', JSON.stringify({ action: 'tap', n: 3, seq: 2 })), {
       ddb,
       tableName: 'S',
       createSender,

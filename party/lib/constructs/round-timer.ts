@@ -52,7 +52,7 @@ export class PartyRoundTimer extends Construct {
       'dynamodb:UpdateItem',
       'dynamodb:DeleteItem',
     );
-    leaderboardTable.grant(this.finalizeFn, 'dynamodb:PutItem');
+    leaderboardTable.grant(this.finalizeFn, 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem');
     stage.grantManagementApiAccess(this.finalizeFn);
 
     const waitUntilEndsAt = new sfn.Wait(this, 'WaitUntilEndsAt', {
