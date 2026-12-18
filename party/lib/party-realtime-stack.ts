@@ -3,6 +3,7 @@ import { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { Construct } from 'constructs';
 import { PartyStageConfig } from './config';
 import { PartyHttpApi } from './constructs/party-api';
+import { PartyMonitoring } from './constructs/party-monitoring';
 import { PartyRoundTimer } from './constructs/round-timer';
 import { PartyWebSocketApi } from './constructs/websocket-api';
 import { applyRuntimePermissionsBoundary } from './permissions-boundary';
@@ -17,6 +18,7 @@ export class PartyRealtimeStack extends Stack {
   readonly webSocketApi: PartyWebSocketApi;
   readonly roundTimer: PartyRoundTimer;
   readonly httpApi: PartyHttpApi;
+  readonly monitoring: PartyMonitoring;
 
   constructor(scope: Construct, id: string, props: PartyRealtimeStackProps) {
     super(scope, id, props);
@@ -47,6 +49,32 @@ export class PartyRealtimeStack extends Stack {
       partyStateTable,
       leaderboardTable,
       wsEndpoint: this.webSocketApi.stage.url,
+    });
+
+    this.monitoring = new PartyMonitoring(this, 'PartyMonitoring', {
+      config,
+      lambdaFunctions: [
+        this.webSocketApi.authorizerFn,
+        this.webSocketApi.connectFn,
+        this.webSocketApi.disconnectFn,
+        this.webSocketApi.echoFn,
+        this.webSocketApi.syncFn,
+        this.webSocketApi.startFn,
+        this.webSocketApi.tapFn,
+        this.roundTimer.finalizeFn,
+        this.httpApi.createPartyFn,
+        this.httpApi.leaderboardFn,
+      ],
+      finalizeFn: this.roundTimer.finalizeFn,
+      tapFn: this.webSocketApi.tapFn,
+      createPartyFn: this.httpApi.createPartyFn,
+      startFn: this.webSocketApi.startFn,
+      webSocketApiId: this.webSocketApi.api.apiId,
+      webSocketStageName: this.webSocketApi.stage.stageName,
+      partyStateTable,
+      leaderboardTable,
+      roundTimerStateMachine: this.roundTimer.stateMachine,
+      finalizeLogGroup: this.roundTimer.finalizeLogGroup,
     });
 
     new CfnOutput(this, 'WebSocketUrl', {
