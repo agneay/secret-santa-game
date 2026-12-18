@@ -194,7 +194,9 @@ namespace SecretSanta.Features.Party
                         break;
 
                     case "results":
-                        Round = (int?)obj["round"] ?? Round;
+                        var resRound = (int?)obj["round"] ?? Round;
+                        if (State == PartyState.Completed && resRound == Round) break;
+                        Round = resRound;
                         Winner = (string)obj["winner"];
                         Results.Clear();
                         if (obj["entries"] is JArray entries)
