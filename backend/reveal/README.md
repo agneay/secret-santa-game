@@ -61,7 +61,7 @@ Reuses `aiBaseUrl` and `aiAccountId` from the backend config. Adds:
 
 | Key | Meaning |
 | --- | --- |
-| `partyBaseUrl` | Prasanna's Party API function URL. Empty: a mocked `POST /party` (contract shape, `wss://` endpoint) |
+| `partyBaseUrl` | Prasanna's Party API function URL. Empty: a mocked `POST /party` (contract shape, `wss://` endpoint), **sandbox only**: synth fails in the `demo` stage without it, so real groups never reveal into a mock party |
 | `partyAccountId` | Project C's 12-digit ID; required with `partyBaseUrl`. The Region to sign for (ap-south-1) is read from the URL |
 
 ## After the first deploy

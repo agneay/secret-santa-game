@@ -50,8 +50,14 @@ export interface RevealStackProps extends StackProps {
 
 const LAMBDAS = path.join(__dirname, '..', 'lambda');
 
-/** Context keys: partyBaseUrl (empty = mock party) and partyAccountId (project C). */
-function readPartyConfig(scope: Construct): { partyBaseUrl: string; partyAccountId: string; partyRegion: string } {
+/**
+ * Context keys: partyBaseUrl (empty = mock party) and partyAccountId (project C).
+ * The demo stage refuses the mock, so real groups can never be revealed into a fake party.
+ */
+export function readPartyConfig(
+  scope: Construct,
+  config: Pick<StageConfig, 'stage' | 'isDemo'>,
+): { partyBaseUrl: string; partyAccountId: string; partyRegion: string } {
   const get = (k: string) => String(scope.node.tryGetContext(k) ?? '').trim();
   const partyBaseUrl = get('partyBaseUrl').replace(/\/+$/, '');
   if (partyBaseUrl && !partyBaseUrl.startsWith('https://')) throw new Error('partyBaseUrl must start with https://');
@@ -59,6 +65,12 @@ function readPartyConfig(scope: Construct): { partyBaseUrl: string; partyAccount
   const partyAccountId = get('partyAccountId');
   if (partyAccountId && !/^\d{12}$/.test(partyAccountId)) throw new Error('partyAccountId must be a 12-digit AWS account ID');
   if (partyBaseUrl && !partyAccountId) throw new Error('Set partyAccountId together with partyBaseUrl');
+  if (config.isDemo && !partyBaseUrl) {
+    throw new Error(
+      `The ${config.stage} stage needs the real Party API: set -c partyBaseUrl=... -c partyAccountId=... ` +
+        '(the mocked party is for sandbox only).',
+    );
+  }
   return { partyBaseUrl, partyAccountId, partyRegion };
 }
 
@@ -69,7 +81,7 @@ export class RevealStack extends Stack {
   constructor(scope: Construct, id: string, props: RevealStackProps) {
     super(scope, id, props);
     const { config, tables } = props;
-    const party = readPartyConfig(this);
+    const party = readPartyConfig(this, config);
     Tags.of(this).add('owner', 'deeraj', { priority: 200 });
 
     // One role for all three Lambdas, so teammates allow a single ARN on their function URLs.
