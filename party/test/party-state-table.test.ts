@@ -5,7 +5,13 @@ import { readStageConfig } from '../lib/config';
 import { PartyDataStack } from '../lib/party-data-stack';
 
 function synthDataStack(stage: 'sandbox' | 'demo') {
-  const app = new App({ context: { stage, region: 'ap-south-1' } });
+  const app = new App({
+    context: {
+      stage,
+      region: 'ap-south-1',
+      permissionsBoundaryArn: 'arn:aws:iam::123456789012:policy/SecretSantaPartyRuntimeBoundary',
+    },
+  });
   const config = readStageConfig(app);
   const stack = new PartyDataStack(app, `${config.stackPrefix}-Data`, {
     env: { region: config.region },

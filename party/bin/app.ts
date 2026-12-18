@@ -26,9 +26,11 @@ new PartyRealtimeStack(app, `${config.stackPrefix}-Realtime`, {
   description: 'Secret Santa Party: Party API, WebSocket game routes, and Step Functions round timer',
 });
 
-// Note: When `-c permissionsBoundaryArn=...` is provided, PartyDataStack and PartyRealtimeStack
-// apply `PermissionsBoundary.of(this).apply(...)` at stack scope so CloudFormation-created
-// runtime roles are bounded without touching external CDK bootstrap roles.
+// Note: readStageConfig enforces fail-closed permissionsBoundaryArn validation by default
+// (unless sandbox explicitly sets `-c allowUnboundedSandbox=true`). When configured,
+// PartyDataStack and PartyRealtimeStack apply `PermissionsBoundary.of(this).apply(...)`
+// at stack scope so CloudFormation-created runtime roles are bounded without touching
+// external CDK bootstrap roles.
 Tags.of(app).add('project', 'secret-santa');
 Tags.of(app).add('owner', 'prasanna');
 Tags.of(app).add('stage', config.stage);
