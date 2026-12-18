@@ -249,6 +249,84 @@ describe('GET /leaderboard (Party API)', () => {
     expect(page2.nextToken).toBeUndefined();
   });
 
+  it('returns empty entries for a group with no finished rounds, validates groupId/limit/cursor, and strips all cumulative internal fields', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { ddb } = createInMemoryDdb({
+      pkField: 'groupId',
+      skField: 'userId',
+      initial: {
+        'g-1|u-1': {
+          groupId: 'g-1',
+          userId: 'u-1',
+          score: 250,
+          badges: ['fast-unwrapper', 'participant'],
+          partyId: 'pty-2',
+          roundsPlayed: 2,
+          lastRoundScore: 130,
+          lastRoundKey: 'pty-2#r1',
+          appliedRoundKeys: ['pty-1#r1', 'pty-2#r1'],
+          updatedAt: '2026-12-20T21:00:00.000Z',
+          tokenHash: 'hash',
+          connectionId: 'conn-1',
+        },
+      },
+    });
+
+    // Empty / unplayed group returns 200 with empty entries array (never null or 404).
+    const emptyRes = (await handleGetLeaderboard(
+      urlEvent('GET', '/leaderboard', undefined, { groupId: 'g-empty' }),
+      { ddb, tableName: 'LB' },
+    )) as { statusCode: number; body: string };
+    expect(emptyRes.statusCode).toBe(200);
+    expect(JSON.parse(emptyRes.body)).toEqual({ groupId: 'g-empty', entries: [] });
+
+    // Invalid groupId and invalid limit bounds rejected cleanly.
+    expect(
+      await handleGetLeaderboard(urlEvent('GET', '/leaderboard', undefined, { groupId: '../bad' }), { ddb, tableName: 'LB' }),
+    ).toMatchObject({ statusCode: 400 });
+    for (const badLimit of ['0', '101', '1.5', 'abc']) {
+      expect(
+        await handleGetLeaderboard(urlEvent('GET', '/leaderboard', undefined, { groupId: 'g-1', limit: badLimit }), {
+          ddb,
+          tableName: 'LB',
+        }),
+      ).toMatchObject({ statusCode: 400 });
+    }
+
+    // Cursor minted for g-1 is rejected when replayed against g-other.
+    const validCursor = Buffer.from(JSON.stringify({ groupId: 'g-1', offset: 1 }), 'utf8').toString('base64url');
+    const tamperedCursorRes = (await handleGetLeaderboard(
+      urlEvent('GET', '/leaderboard', undefined, { groupId: 'g-other', nextToken: validCursor }),
+      { ddb, tableName: 'LB' },
+    )) as { statusCode: number; body: string };
+    expect(tamperedCursorRes.statusCode).toBe(400);
+    expect(JSON.parse(tamperedCursorRes.body).code).toBe('INVALID_CURSOR');
+
+    // Serialized response exposes strictly { groupId, entries: [{ userId, score, badges }] } and no internal attributes.
+    const validRes = (await handleGetLeaderboard(
+      urlEvent('GET', '/leaderboard', undefined, { groupId: 'g-1', limit: '100' }),
+      { ddb, tableName: 'LB' },
+    )) as { statusCode: number; body: string };
+    expect(validRes.statusCode).toBe(200);
+    for (const hidden of ['partyId', 'roundsPlayed', 'lastRoundScore', 'lastRoundKey', 'appliedRoundKeys', 'updatedAt', 'tokenHash', 'connectionId']) {
+      expect(validRes.body).not.toContain(hidden);
+    }
+    const parsed = JSON.parse(validRes.body) as { groupId: string; entries: Array<Record<string, unknown>> };
+    expect(parsed).toEqual({
+      groupId: 'g-1',
+      entries: [{ userId: 'u-1', score: 250, badges: ['fast-unwrapper', 'participant'] }],
+    });
+    expect(Object.keys(parsed.entries[0]).sort()).toEqual(['badges', 'score', 'userId']);
+
+    // MOCK=true also adheres to the exact response contract.
+    const mockRes = (await handleGetLeaderboard(
+      urlEvent('GET', '/leaderboard', undefined, { groupId: 'g-mock' }),
+      { ddb, tableName: 'LB', mock: true },
+    )) as { statusCode: number; body: string };
+    expect(mockRes.statusCode).toBe(200);
+    expect(JSON.parse(mockRes.body)).toMatchObject({ groupId: 'g-mock', entries: expect.any(Array) });
+  });
+
   it('returns 502 safely when LEADERBOARD_TABLE env var is unset', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const prev = process.env.LEADERBOARD_TABLE;
