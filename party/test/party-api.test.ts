@@ -98,6 +98,8 @@ describe('POST /party (Party API)', () => {
     };
     expect(body.gameSessionId).toBe('pty-fixed123');
     expect(body.endpoint).toBe(WS_ENDPOINT);
+    // Matches backend openParty validation: bare wss:// URL with no query string or fragment.
+    expect(body.endpoint).toMatch(/^wss:\/\/[^\s/?#]+(\/[^\s?#]*)?$/);
     expect(Object.keys(body.playerSessionIds)).toEqual(['u-1', 'u-2', 'u-3']);
 
     // Verify stored records contain only SHA-256 hashes, never raw tokens.

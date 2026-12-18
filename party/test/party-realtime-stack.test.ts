@@ -115,6 +115,22 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
       expect(u.Properties.AuthType).toBe('AWS_IAM');
     }
 
+    // WebSocketUrl output and CreatePartyFn PARTY_WS_ENDPOINT remain bare wss:// URLs with no query string.
+    const realtimeJson = sandboxRealtime.toJSON() as {
+      Outputs?: Record<string, { Value?: unknown }>;
+    };
+    const wsUrlOutputStr = JSON.stringify(realtimeJson.Outputs?.WebSocketUrl?.Value ?? '');
+    expect(wsUrlOutputStr).toContain('wss://');
+    expect(wsUrlOutputStr).not.toContain('?');
+    expect(wsUrlOutputStr).not.toContain('party=');
+    const createFn = Object.entries(sandboxRealtime.findResources('AWS::Lambda::Function')).find(([k]) =>
+      k.includes('CreatePartyFn'),
+    )?.[1];
+    const wsEnvStr = JSON.stringify(createFn?.Properties?.Environment?.Variables?.PARTY_WS_ENDPOINT ?? '');
+    expect(wsEnvStr).toContain('wss://');
+    expect(wsEnvStr).not.toContain('?');
+    expect(wsEnvStr).not.toContain('party=');
+
     // Parameterized Account A caller permission exists without wildcard principals.
     const permissions = Object.values(sandboxRealtime.findResources('AWS::Lambda::Permission'));
     const crossAccountPermissions = permissions.filter(
@@ -194,9 +210,89 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
 
     // Zero GameLift or EC2 resources across sandbox and demo stacks.
     for (const tpl of [sandboxData, sandboxRealtime, demoData, demoRealtime]) {
-      const types = Object.values(tpl.toJSON().Resources ?? {}).map((r: unknown) => (r as { Type: string }).Type);
+    const types = Object.values(tpl.toJSON().Resources ?? {}).map((r: unknown) => (r as { Type: string }).Type);
       expect(types.some((t) => t.startsWith('AWS::GameLift::'))).toBe(false);
       expect(types.some((t) => t.startsWith('AWS::EC2::'))).toBe(false);
+    }
+  });
+
+  it('synthesizes 10 Week-3 CloudWatch alarms and 2 structured log metric filters without exceeding Always Free tier', () => {
+    sandboxRealtime.resourceCountIs('AWS::CloudWatch::Alarm', 10);
+    sandboxRealtime.resourceCountIs('AWS::Logs::MetricFilter', 2);
+
+    const alarms = Object.values(sandboxRealtime.findResources('AWS::CloudWatch::Alarm'));
+    for (const alarm of alarms) {
+      expect(alarm.Properties.AlarmName).toMatch(/^SecretSanta-sandbox-Party-/);
+      expect(alarm.Properties.TreatMissingData).toBe('notBreaching');
+      expect(alarm.Properties.ComparisonOperator).toBe('GreaterThanOrEqualToThreshold');
+    }
+
+    sandboxRealtime.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'SecretSanta-sandbox-Party-WebSocketIntegrationErrors',
+      Namespace: 'AWS/ApiGateway',
+      MetricName: 'IntegrationError',
+      Threshold: 1,
+    });
+    sandboxRealtime.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'SecretSanta-sandbox-Party-WebSocketExecutionErrors',
+      Namespace: 'AWS/ApiGateway',
+      MetricName: 'ExecutionError',
+      Threshold: 1,
+    });
+    sandboxRealtime.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'SecretSanta-sandbox-Party-FinalizeDurationHigh',
+      Namespace: 'AWS/Lambda',
+      MetricName: 'Duration',
+      Threshold: 10000,
+      EvaluationPeriods: 2,
+    });
+    sandboxRealtime.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'SecretSanta-sandbox-Party-FailedRoundFinalization',
+      Namespace: 'SecretSanta/Party',
+      MetricName: 'FailedRoundFinalization',
+      Threshold: 1,
+    });
+    sandboxRealtime.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'SecretSanta-sandbox-Party-ResultsBroadcastIncomplete',
+      Namespace: 'SecretSanta/Party',
+      MetricName: 'ResultsBroadcastIncomplete',
+      Threshold: 1,
+    });
+
+    const alarmText = JSON.stringify(alarms);
+    expect(alarmText).toContain('AWS/DynamoDB');
+    expect(alarmText).toContain('ThrottledRequests');
+    expect(alarmText).toContain('AWS/States');
+    expect(alarmText).toContain('ExecutionsFailed');
+
+    sandboxRealtime.hasResourceProperties('AWS::Logs::MetricFilter', {
+      FilterPattern: '{ $.event = "party_finalize_failed_recorded" }',
+      MetricTransformations: [
+        {
+          DefaultValue: 0,
+          MetricName: 'FailedRoundFinalization',
+          MetricNamespace: 'SecretSanta/Party',
+          MetricValue: '1',
+        },
+      ],
+    });
+    sandboxRealtime.hasResourceProperties('AWS::Logs::MetricFilter', {
+      FilterPattern: '{ $.event = "ws_results_broadcast_incomplete" }',
+      MetricTransformations: [
+        {
+          DefaultValue: 0,
+          MetricName: 'ResultsBroadcastIncomplete',
+          MetricNamespace: 'SecretSanta/Party',
+          MetricValue: '1',
+        },
+      ],
+    });
+
+    // Demo stage uses SecretSanta-demo-Party- alarm names too.
+    demoRealtime.resourceCountIs('AWS::CloudWatch::Alarm', 10);
+    const demoAlarms = Object.values(demoRealtime.findResources('AWS::CloudWatch::Alarm'));
+    for (const alarm of demoAlarms) {
+      expect(alarm.Properties.AlarmName).toMatch(/^SecretSanta-demo-Party-/);
     }
   });
 

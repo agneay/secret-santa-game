@@ -21,11 +21,17 @@ const LAMBDA_ROOT = path.join(__dirname, '..', '..', 'lambda');
 
 export class PartyRoundTimer extends Construct {
   readonly finalizeFn: NodejsFunction;
+  readonly finalizeLogGroup: LogGroup;
   readonly stateMachine: sfn.StateMachine;
 
   constructor(scope: Construct, id: string, props: PartyRoundTimerProps) {
     super(scope, id);
     const { config, partyStateTable, leaderboardTable, stage } = props;
+
+    this.finalizeLogGroup = new LogGroup(this, 'FinalizeFnLogs', {
+      retention: config.logRetention,
+      removalPolicy: config.removalPolicy,
+    });
 
     this.finalizeFn = new NodejsFunction(this, 'FinalizeFn', {
       entry: path.join(LAMBDA_ROOT, 'game', 'finalize.ts'),
@@ -38,10 +44,7 @@ export class PartyRoundTimer extends Construct {
         LEADERBOARD_TABLE: leaderboardTable.tableName,
         WEBSOCKET_CALLBACK_URL: stage.callbackUrl,
       },
-      logGroup: new LogGroup(this, 'FinalizeFnLogs', {
-        retention: config.logRetention,
-        removalPolicy: config.removalPolicy,
-      }),
+      logGroup: this.finalizeLogGroup,
       bundling: { minify: true, sourceMap: true, target: 'node22' },
     });
 
@@ -52,7 +55,7 @@ export class PartyRoundTimer extends Construct {
       'dynamodb:UpdateItem',
       'dynamodb:DeleteItem',
     );
-    leaderboardTable.grant(this.finalizeFn, 'dynamodb:PutItem');
+    leaderboardTable.grant(this.finalizeFn, 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem');
     stage.grantManagementApiAccess(this.finalizeFn);
 
     const waitUntilEndsAt = new sfn.Wait(this, 'WaitUntilEndsAt', {

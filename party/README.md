@@ -99,7 +99,8 @@ party/
 - **Stale-Timer Protection (H-1):** Step Functions passes immutable `{ gameSessionId, partyId, groupId, round, endsAt }` using deterministic name `<partyId>-r<round>-<startsAtMs>`. `finalizePartyRound` validates positive integer `round` + ISO `endsAt`, verifies `meta.round === event.round && meta.endsAt === event.endsAt`, and embeds both in DynamoDB `ConditionExpression`s; stale executions return `SKIPPED_STALE_ROUND` with zero side effects (including after rollback from ambiguous `StartExecution` timeouts).
 - **`FINALIZING` Recovery (M-1):** `RoundTimer` retries `FinalizeRound` 3 times (`2s`, `4s`, `8s`) while safely resuming `FINALIZING` via idempotent `Leaderboard` `PutCommand`s. If retries exhaust, Step Functions transitions via `Catch` (`States.ALL`) to `RecordFinalizeFailure` -> `FinalizationFailed` (`Fail`), storing `finalizeError` & `finalizeFailedAt` on `META` without marking incomplete work `COMPLETED`. Operators/automation can safely re-run finalization by invoking `FinalizeFn` (or starting recovery) with `{ "partyId": "<id>", "round": <round>, "endsAt": "<endsAt>" }`; stale recovery calls targeting older rounds are rejected cleanly.
 - **Results Broadcast Retry (M-2):** Score/leaderboard finalization (`COMPLETED`) is decoupled from WebSocket push completion (`resultsBroadcastAt`). If `@connections` fails partially (`failed > 0`), `resultsBroadcastAt` stays unset and `FinalizeFn` throws `BroadcastIncompleteError` so Step Functions retries **only** the `results` broadcast without rewriting `Leaderboard` or badges; reconnecting clients calling `sync` also receive `results` directly once `COMPLETED` is committed. Delivery is retryable at-least-once (idempotent per `round` on Unity), not exactly-once.
-- **Tap Scoring:** Positive integer `n` (`1..1000`), capped server-side via `min(n, 6, ceil(elapsedSec * 24))` (min `1`, bounded concurrently with optimistic `lastTapAtMs` retry / `409 TAP_CONFLICT`) and strict monotonic `seq > lastSeq`. Progress broadcasts throttle to `<= 1` per `250 ms`.
+- **Tap Scoring:** Positive integer `n` (`1..1000`), enforced via continuous server-side token bucket (`capacity = 6` taps, refill `24 taps/sec`, zero minimum-1-per-message bypass) + cumulative round-window ceiling (`<= 1440` taps per 60 s round), optimistic `lastTapAtMs` + `tapTokens` concurrency lock (`429 RATE_LIMITED` / `409 TAP_CONFLICT`), strict monotonic `seq > lastSeq`, and `250 ms` throttled progress broadcasts.
+- **Leaderboard Persistence Model:** Group `Leaderboard` records (`groupId` PK, `userId` SK) **accumulate** player `score`s and **union** earned `badges` across multiple finalized rounds/parties within the same `groupId` using conditional optimistic `UpdateCommand` + `appliedRoundKeys` (`<partyId>#r<round>`), preventing overwrites on replay and preventing double-counting on retries/duplicate finalization. Different `groupId`s remain strictly isolated.
 - **Proposed Badge Rules *(Pending Team Approval)*:**
   - `fast-unwrapper`: top scorer(s) with `score > 0`
   - `speed-demon`: `score >= 600`
@@ -146,10 +147,10 @@ npx cdk synth --strict -c permissionsBoundaryArn=arn:aws:iam::<ACCOUNT_C_ID>:pol
 npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2"
 
 # Explicit sandbox write:
-npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2" --write-aws --table SecretSanta-sandbox-Party-State --region <REGION> --profile <NON_ROOT_PROFILE>
+npx tsx scripts/seed-party.ts --group g-dev --users "u-1,u-2" --write-aws --table SecretSanta-sandbox-Party-State --region ap-south-1 --profile <NON_ROOT_PROFILE>
 
-# WebSocket client (run in separate terminals for u-1 and u-2):
-npx tsx scripts/websocket-client.ts --endpoint wss://<api-id>.execute-api.<region>.amazonaws.com/prod --party <partyId> --token <rawToken> --stay-open
+# WebSocket client (pass the bare WebSocketUrl / PartyTicket.endpoint; client appends ?party=...&token=...):
+npx tsx scripts/websocket-client.ts --endpoint wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod --party <partyId> --token <rawToken> --stay-open
 
 # SigV4 Party API smoke test:
 npx tsx scripts/sigv4-test.ts <CreatePartyUrl> <LeaderboardUrl>

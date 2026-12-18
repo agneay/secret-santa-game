@@ -122,7 +122,7 @@ this design is approved.
 
 ## The WebSocket protocol
 
-Clients connect to:
+`WebSocketUrl` / `PartyTicket.endpoint` is always the bare `wss://<api-id>.execute-api.<region>.amazonaws.com/prod` URL (no query string — Account C uses `ap-south-1`). Clients connect to `<endpoint>?party=<gameSessionId>&token=<playerSessionId>` and send `{"action":"sync"}` right after opening:
 
 ```
 wss://<api-id>.execute-api.<region>.amazonaws.com/prod?party=<gameSessionId>&token=<playerSessionId>

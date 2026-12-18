@@ -53,6 +53,7 @@ export interface PlayerItem {
   score?: number;
   lastSeq?: number;
   lastTapAtMs?: number;
+  tapTokens?: number;
   badges?: string[];
   createdAt: string;
   updatedAt: string;
@@ -81,6 +82,10 @@ export interface LeaderboardEntry {
 export interface LeaderboardEntryItem extends LeaderboardEntry {
   groupId: string;
   partyId?: string;
+  roundsPlayed?: number;
+  lastRoundScore?: number;
+  lastRoundKey?: string;
+  appliedRoundKeys?: string[];
   updatedAt: string;
 }
 

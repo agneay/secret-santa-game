@@ -4,6 +4,7 @@ export const MAX_PARTY_PLAYERS = 12;
 export const MAX_TAPS_PER_MESSAGE = 6;
 export const MAX_TAPS_PER_SECOND = 24;
 export const MAX_RAW_TAPS_INPUT = 1000;
+export const MAX_ROUND_DURATION_SECONDS = 60;
 
 export class ValidationError extends Error {
   readonly code: string;
@@ -117,23 +118,62 @@ export function capTapCount(n: number): number {
   return Math.min(n, MAX_TAPS_PER_MESSAGE);
 }
 
+export interface TapBucketDecision {
+  accepted: number;
+  nextTokens: number;
+  maxAllowedScore: number;
+}
+
 /**
- * Caps a tap batch both per-message (max 6) and by elapsed time since the previous tap
- * at 24 taps/sec (minimum 1) so jittery Wi-Fi / mobile batches are accepted rather than dropped.
+ * Enforces a continuous server-authoritative token bucket (capacity = MAX_TAPS_PER_MESSAGE = 6,
+ * refill = 24 taps/sec) plus an elapsed round-window ceiling so rapid burst messages cannot
+ * abuse a "minimum 1 tap per message" floor while jittery 250 ms Wi-Fi batches still succeed
+ * whenever tokens remain in the bucket.
  */
-export function capTapByElapsed(
-  n: number,
-  lastTapAtMs: number | undefined,
-  nowMs: number,
-  maxTapsPerSecond = MAX_TAPS_PER_SECOND,
-): number {
-  const perMessageCap = capTapCount(n);
-  if (typeof lastTapAtMs !== 'number' || !Number.isFinite(lastTapAtMs)) {
-    return perMessageCap;
+export function consumeTapTokens(params: {
+  requested: number;
+  currentTokens: number | undefined;
+  lastTapAtMs: number | undefined;
+  nowMs: number;
+  startsAtEpochMs: number;
+  endsAtEpochMs: number;
+  currentScore: number;
+  maxTapsPerSecond?: number;
+}): TapBucketDecision {
+  const maxRate = params.maxTapsPerSecond ?? MAX_TAPS_PER_SECOND;
+  const maxBurst = MAX_TAPS_PER_MESSAGE;
+
+  let refilledTokens: number;
+  if (typeof params.lastTapAtMs !== 'number' || !Number.isFinite(params.lastTapAtMs)) {
+    refilledTokens = maxBurst;
+  } else {
+    const baseTokens =
+      typeof params.currentTokens === 'number' && Number.isFinite(params.currentTokens)
+        ? Math.max(0, Math.min(maxBurst, params.currentTokens))
+        : 0;
+    const elapsedMs = Math.max(0, params.nowMs - params.lastTapAtMs);
+    refilledTokens = Math.min(maxBurst, baseTokens + (elapsedMs / 1000) * maxRate);
   }
-  const elapsedMs = Math.max(0, nowMs - lastTapAtMs);
-  const elapsedCap = Math.max(1, Math.ceil((elapsedMs / 1000) * maxTapsPerSecond));
-  return Math.min(perMessageCap, elapsedCap);
+
+  const bucketAllowance = Math.floor(refilledTokens);
+  const clampedNowMs = Math.min(Math.max(params.nowMs, params.startsAtEpochMs), params.endsAtEpochMs);
+  const roundWindowSeconds = Math.max(
+    0,
+    Math.min(MAX_ROUND_DURATION_SECONDS, (clampedNowMs - params.startsAtEpochMs) / 1000),
+  );
+  const maxAllowedScore = Math.min(
+    MAX_ROUND_DURATION_SECONDS * maxRate,
+    maxBurst + Math.floor(roundWindowSeconds * maxRate),
+  );
+  const safeScore = typeof params.currentScore === 'number' && Number.isFinite(params.currentScore)
+    ? Math.max(0, Math.floor(params.currentScore))
+    : 0;
+  const remainingRoundAllowance = Math.max(0, maxAllowedScore - safeScore);
+
+  const accepted = Math.min(capTapCount(params.requested), bucketAllowance, remainingRoundAllowance);
+  const nextTokens = Number(Math.max(0, refilledTokens - accepted).toFixed(6));
+
+  return { accepted, nextTokens, maxAllowedScore };
 }
 
 export interface CreatePartyRequest {
