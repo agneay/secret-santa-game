@@ -148,6 +148,7 @@ export class ApiStack extends Stack {
     const putMember = fn('putMember', membersDs);
     const setOffLimits = fn('setOffLimits', groupsDs);
     const setRevealAt = fn('setRevealAt', groupsDs);
+    const setAvatar = fn('setAvatar', membersDs);
     const putWishlist = fn('putWishlist', wishlistsDs);
     const myGroupIds = fn('myGroupIds', membersDs);
     const batchGetGroups = fn('batchGetGroups', groupsDs);
@@ -194,6 +195,7 @@ export class ApiStack extends Stack {
     pipeline('Mutation', 'setOffLimits', [getGroup, setOffLimits], { requireOrganiser: true, allowedStatus: ['OPEN'] });
     pipeline('Mutation', 'setRevealAt', [getGroup, setRevealAt], { requireOrganiser: true, allowedStatus: ['OPEN', 'DRAWN'] });
     pipeline('Mutation', 'saveWishlist', [requireMember, putWishlist]);
+    pipeline('Mutation', 'setAvatar', [getGroup, setAvatar]);
     pipeline('Mutation', 'openParty', [getGroup, writeTickets], { allowedStatus: ['DRAWN', 'REVEALED'] });
 
     // Subscriptions: only members may watch a group.
