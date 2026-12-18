@@ -1,5 +1,6 @@
 using SecretSanta.Config;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEngine;
 
 namespace SecretSanta.EditorTools
@@ -40,6 +41,11 @@ namespace SecretSanta.EditorTools
 
             if (PlayerSettings.productName != "Secret Santa")
                 PlayerSettings.productName = "Secret Santa";
+
+            // Must match Firebase Android app registration for SNS push notifications
+            const string androidPackage = "com.secretsanta.game";
+            if (PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android) != androidPackage)
+                PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, androidPackage);
 
             // Smallest WebGL download; CloudFront serves Content-Encoding: br
             if (PlayerSettings.WebGL.compressionFormat != WebGLCompressionFormat.Brotli)
