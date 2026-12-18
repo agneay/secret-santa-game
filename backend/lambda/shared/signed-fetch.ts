@@ -54,3 +54,26 @@ export async function signedPostJson<T>(url: string, body: unknown, timeoutMs = 
   }
   return (await response.json()) as T;
 }
+
+/**
+ * GET from a Lambda function URL (AuthType AWS_IAM) in another account, signed like
+ * signedPostJson. Returns the HTTP status with the body so the caller picks the error to show.
+ * Never logs the query string: it can carry IDs and cursors.
+ */
+export async function signedGetJson<T>(url: string, timeoutMs = 8000): Promise<{ status: number; body: T | undefined }> {
+  const target = new URL(url);
+  const signed = await signerFor(regionFromFunctionUrl(target.hostname)).sign({
+    method: 'GET',
+    protocol: target.protocol,
+    hostname: target.hostname,
+    path: target.pathname,
+    query: Object.fromEntries(target.searchParams),
+    headers: { host: target.hostname },
+  });
+  const { host: _host, ...headers } = signed.headers as Record<string, string>;
+  void _host;
+
+  const response = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
+  const body = response.ok ? ((await response.json()) as T) : undefined;
+  return { status: response.status, body };
+}
