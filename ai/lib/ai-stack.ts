@@ -4,6 +4,7 @@ import { Architecture, FunctionUrlAuthType, Runtime } from 'aws-cdk-lib/aws-lamb
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { BlockPublicAccess, Bucket, BucketEncryption } from 'aws-cdk-lib/aws-s3';
+import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import * as path from 'path';
 
@@ -13,6 +14,9 @@ export interface AiStackProps extends StackProps {
   mock: boolean;
   modelId: string;
   voiceId: string;
+  /** Fall back to Google's Gemini API for /ideas when Bedrock fails. Creates the key's secret. */
+  geminiFallback: boolean;
+  geminiModel: string;
   /** Account A. Used only when no role ARNs are given yet. */
   callerAccountId: string;
   /** Account A roles allowed to call: GiftIdeasRoleArn, VoiceLineRoleArn, the reveal workflow role. */
@@ -63,6 +67,19 @@ export class AiStack extends Stack {
     );
     fn.addToRolePolicy(new PolicyStatement({ actions: ['polly:SynthesizeSpeech'], resources: ['*'] }));
 
+    if (props.geminiFallback) {
+      // CDK creates the secret with a random placeholder; set the real key once (see README).
+      // Until then Gemini calls fail and /ideas returns the curated list, as before.
+      const geminiKey = new Secret(this, 'GeminiApiKey', {
+        description: 'Google Gemini API key for the /ideas fallback. Set the value by hand; never commit it.',
+        removalPolicy: isDemo ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+      });
+      geminiKey.grantRead(fn);
+      fn.addEnvironment('GEMINI_SECRET_ARN', geminiKey.secretArn);
+      fn.addEnvironment('GEMINI_MODEL', props.geminiModel);
+      new CfnOutput(this, 'GeminiSecretName', { value: geminiKey.secretName, description: 'Put the Gemini API key here' });
+    }
+
     const url = fn.addFunctionUrl({ authType: FunctionUrlAuthType.AWS_IAM });
 
     // Resource policy: only account A's roles may call the URL (both actions are needed for function URLs).
@@ -85,7 +102,7 @@ export class AiStack extends Stack {
       description: 'Give to Agneay as the backend context value aiBaseUrl',
     });
     new CfnOutput(this, 'AiAccountId', { value: this.account, description: 'Give to Agneay as aiAccountId' });
-    new CfnOutput(this, 'AiMode', { value: props.mock ? 'mock' : 'live' });
+    new CfnOutput(this, 'AiMode', { value: props.mock ? 'mock' : props.geminiFallback ? 'live (Bedrock, then Gemini)' : 'live' });
     new CfnOutput(this, 'AllowedCallers', {
       value: principals.length ? props.callerRoleArns.join(',') || props.callerAccountId : 'none (same-account only)',
     });
