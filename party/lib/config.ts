@@ -6,8 +6,8 @@ export type Stage = 'sandbox' | 'demo';
 
 const REGION_RE = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
 const ACCOUNT_RE = /^\d{12}$/;
-const ROLE_ARN_RE = /^arn:aws[a-z-]*:iam::\d{12}:role\/.+$/;
-const POLICY_ARN_RE = /^arn:aws[a-z-]*:iam::\d{12}:policy\/(?!.*[*?])[\w+=,.@/-]+$/;
+const ROLE_ARN_RE = /^arn:aws[a-z-]*:iam::\d{12}:role\/(?!.*[*?])[\w+=,.@-]+(?:\/[\w+=,.@-]+)*$/;
+const POLICY_ARN_RE = /^arn:aws[a-z-]*:iam::(\d{12}):policy\/(?!.*[*?])[\w+=,.@-]+(?:\/[\w+=,.@-]+)*$/;
 
 export interface PartyStageConfig {
   stage: Stage;
@@ -18,6 +18,7 @@ export interface PartyStageConfig {
   callerRoleArns: string[];
   leaderboardCallerRoleArns: string[];
   permissionsBoundaryArn?: string;
+  allowUnboundedSandbox: boolean;
   stackPrefix: string;
   removalPolicy: RemovalPolicy;
   deletionProtection: boolean;
@@ -72,15 +73,43 @@ export function readStageConfig(scope: Construct): PartyStageConfig {
   const explicitLeaderboardRoles = parseRoleArnList(get('leaderboardCallerRoleArns'), 'leaderboardCallerRoleArns');
   const leaderboardCallerRoleArns = explicitLeaderboardRoles.length ? explicitLeaderboardRoles : callerRoleArns;
 
-  const rawPermissionsBoundaryArn = get('permissionsBoundaryArn');
-  if (rawPermissionsBoundaryArn && !POLICY_ARN_RE.test(rawPermissionsBoundaryArn)) {
+  const isDemo = stage === 'demo';
+  const allowUnboundedSandbox = get('allowUnboundedSandbox') === 'true';
+  if (isDemo && allowUnboundedSandbox) {
     throw new Error(
-      `Invalid IAM permissions boundary policy ARN "${rawPermissionsBoundaryArn}" in permissionsBoundaryArn. ` +
-        'Expected customer-managed policy ARN arn:aws:iam::<12-digit-account>:policy/<policy-name>.',
+      'Unbounded IAM mode (allowUnboundedSandbox=true) is prohibited for stage "demo". ' +
+        'Supply -c permissionsBoundaryArn=arn:aws:iam::<12-digit-account>:policy/<policy-name>.',
     );
   }
 
-  const isDemo = stage === 'demo';
+  const rawPermissionsBoundaryArn = get('permissionsBoundaryArn');
+  if (rawPermissionsBoundaryArn) {
+    const match = POLICY_ARN_RE.exec(rawPermissionsBoundaryArn);
+    if (!match) {
+      throw new Error(
+        `Invalid IAM permissions boundary policy ARN "${rawPermissionsBoundaryArn}" in permissionsBoundaryArn. ` +
+          'Expected customer-managed policy ARN arn:aws:iam::<12-digit-account>:policy/<policy-name>.',
+      );
+    }
+    const boundaryAccount = match[1];
+    if (rawAccount && boundaryAccount !== rawAccount) {
+      throw new Error(
+        `Permissions boundary account ID "${boundaryAccount}" in permissionsBoundaryArn does not match configured deployment account "${rawAccount}".`,
+      );
+    }
+  } else if (isDemo) {
+    throw new Error(
+      'Missing IAM permissions boundary ARN for stage "demo". ' +
+        'Demo deployments are fail-closed; supply -c permissionsBoundaryArn=arn:aws:iam::<12-digit-account>:policy/<policy-name>.',
+    );
+  } else if (!allowUnboundedSandbox) {
+    throw new Error(
+      'Missing IAM permissions boundary ARN. Account C synthesizes fail-closed by default; ' +
+        'supply -c permissionsBoundaryArn=arn:aws:iam::<12-digit-account>:policy/<policy-name> ' +
+        '(or explicitly opt into unbounded sandbox synthesis with -c allowUnboundedSandbox=true).',
+    );
+  }
+
   return {
     stage,
     isDemo,
@@ -90,6 +119,7 @@ export function readStageConfig(scope: Construct): PartyStageConfig {
     callerRoleArns,
     leaderboardCallerRoleArns,
     permissionsBoundaryArn: rawPermissionsBoundaryArn || undefined,
+    allowUnboundedSandbox,
     stackPrefix: `SecretSanta-${stage}-Party`,
     removalPolicy: isDemo ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     deletionProtection: isDemo,

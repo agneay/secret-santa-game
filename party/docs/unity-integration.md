@@ -57,7 +57,7 @@ Allowed when party status is `LOBBY` (or `COMPLETED` to play another round) and 
 
 ### 3.3 Tap Batch (`action: "tap"`)
 Batch player taps locally every **250 ms** rather than sending one WebSocket frame per tap.
-- `n`: positive integer (`1..1000`). Server caps accepted taps per batch using `min(n, 6, ceil(elapsedSec * 24))` (minimum `1` after the first batch) so jittery Wi-Fi / mobile batches arriving < 150 ms apart are **not dropped**, while keeping the ~24 taps/sec anti-cheat ceiling. Fractional, `<= 0`, or non-numeric values are rejected.
+- `n`: positive integer (`1..1000`). Server enforces `max 6` taps per message and a continuous server-side token bucket (`24 taps/sec`, capacity `6` taps, `<= 1440` taps per 60 s round). Jittery 250 ms Wi-Fi batches succeed whenever tokens remain; empty-bucket spam floods receive `RATE_LIMITED` cleanly without awarding extra taps. Fractional, `<= 0`, or non-numeric values are rejected.
 - `seq`: strictly increasing positive integer (`1, 2, 3, ...`) within each round (`lastSeq` resets when starting a new round from `COMPLETED`). Replayed or out-of-order sequence numbers (`seq <= lastSeq`) are rejected.
 
 ```json
@@ -147,6 +147,7 @@ Broadcast when the Step Functions 60-second round timer completes finalization (
 | `ROUND_NOT_RUNNING` | `tap` sent when not `RUNNING`; stop tap loop |
 | `ROUND_NOT_STARTED` | `tap` sent during 5 s countdown; wait until `startsAt` |
 | `ROUND_ENDED` | `tap` sent after `endsAt`; wait for `results` frame |
+| `RATE_LIMITED` | Continuous 24 taps/sec bucket exhausted (0 taps awarded); back off to 250 ms batching |
 | `INVALID_TAP` / `INVALID_SEQ` | Non-integer or negative `n` / `seq` |
 | `DUPLICATE_SEQ` | Sequence already processed; advance `seq` monotonically |
 | `TAP_CONFLICT` | Rare concurrent tap update race; retry with next `seq` |

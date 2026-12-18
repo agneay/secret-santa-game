@@ -99,7 +99,8 @@ party/
 - **Stale-Timer Protection (H-1):** Step Functions passes immutable `{ gameSessionId, partyId, groupId, round, endsAt }` using deterministic name `<partyId>-r<round>-<startsAtMs>`. `finalizePartyRound` validates positive integer `round` + ISO `endsAt`, verifies `meta.round === event.round && meta.endsAt === event.endsAt`, and embeds both in DynamoDB `ConditionExpression`s; stale executions return `SKIPPED_STALE_ROUND` with zero side effects (including after rollback from ambiguous `StartExecution` timeouts).
 - **`FINALIZING` Recovery (M-1):** `RoundTimer` retries `FinalizeRound` 3 times (`2s`, `4s`, `8s`) while safely resuming `FINALIZING` via idempotent `Leaderboard` `PutCommand`s. If retries exhaust, Step Functions transitions via `Catch` (`States.ALL`) to `RecordFinalizeFailure` -> `FinalizationFailed` (`Fail`), storing `finalizeError` & `finalizeFailedAt` on `META` without marking incomplete work `COMPLETED`. Operators/automation can safely re-run finalization by invoking `FinalizeFn` (or starting recovery) with `{ "partyId": "<id>", "round": <round>, "endsAt": "<endsAt>" }`; stale recovery calls targeting older rounds are rejected cleanly.
 - **Results Broadcast Retry (M-2):** Score/leaderboard finalization (`COMPLETED`) is decoupled from WebSocket push completion (`resultsBroadcastAt`). If `@connections` fails partially (`failed > 0`), `resultsBroadcastAt` stays unset and `FinalizeFn` throws `BroadcastIncompleteError` so Step Functions retries **only** the `results` broadcast without rewriting `Leaderboard` or badges; reconnecting clients calling `sync` also receive `results` directly once `COMPLETED` is committed. Delivery is retryable at-least-once (idempotent per `round` on Unity), not exactly-once.
-- **Tap Scoring:** Positive integer `n` (`1..1000`), capped server-side via `min(n, 6, ceil(elapsedSec * 24))` (min `1`, bounded concurrently with optimistic `lastTapAtMs` retry / `409 TAP_CONFLICT`) and strict monotonic `seq > lastSeq`. Progress broadcasts throttle to `<= 1` per `250 ms`.
+- **Tap Scoring:** Positive integer `n` (`1..1000`), enforced via continuous server-side token bucket (`capacity = 6` taps, refill `24 taps/sec`, zero minimum-1-per-message bypass) + cumulative round-window ceiling (`<= 1440` taps per 60 s round), optimistic `lastTapAtMs` + `tapTokens` concurrency lock (`429 RATE_LIMITED` / `409 TAP_CONFLICT`), strict monotonic `seq > lastSeq`, and `250 ms` throttled progress broadcasts.
+- **Leaderboard Persistence Model:** Group `Leaderboard` records (`groupId` PK, `userId` SK) **accumulate** player `score`s and **union** earned `badges` across multiple finalized rounds/parties within the same `groupId` using conditional optimistic `UpdateCommand` + `appliedRoundKeys` (`<partyId>#r<round>`), preventing overwrites on replay and preventing double-counting on retries/duplicate finalization. Different `groupId`s remain strictly isolated.
 - **Proposed Badge Rules *(Pending Team Approval)*:**
   - `fast-unwrapper`: top scorer(s) with `score > 0`
   - `speed-demon`: `score >= 600`
@@ -126,7 +127,7 @@ party/
 - **Cross-account parameters (no hardcoded ARNs, strict role-ARN-only):**
   - `-c callerRoleArns=<AccountA_RevealRoleArn>` (for `POST /party`, and default for `GET /leaderboard`)
   - `-c leaderboardCallerRoleArns=<OptionalRoleArn>` (override for `GET /leaderboard`)
-  - `-c permissionsBoundaryArn=arn:aws:iam::<account>:policy/<boundary-name>` (optional customer-managed IAM permissions boundary applied to all CloudFormation-created Account C service roles; the policy must already exist in IAM prior to `cdk deploy` and is never applied to external CDK bootstrap roles)
+  - `-c permissionsBoundaryArn=arn:aws:iam::<account>:policy/<boundary-name>` (**fail-closed default:** required customer-managed IAM permissions boundary applied to all CloudFormation-created Account C service roles; the policy must already exist in IAM prior to `cdk deploy` and is never applied to external CDK bootstrap roles. For emergency isolated sandbox testing only, `-c allowUnboundedSandbox=true` opts out of the boundary; `demo` prohibits unbounded mode.)
 - **Expected ARN formats:** `arn:aws:iam::<12-digit-account>:role/<role-name>` and `arn:aws:iam::<12-digit-account>:policy/<policy-name>`
 
 ## 8. Commands (Local Build, Tests, Synthesis, Dev Tools)
@@ -137,7 +138,7 @@ Run from `party/`:
 npm install
 npm run build                                    # tsc --noEmit
 npm test                                         # Vitest unit, mocked integration, and CDK tests
-npx cdk synth --strict -c region=ap-south-1      # Local synthesis (no AWS calls)
+npx cdk synth --strict -c region=ap-south-1 -c permissionsBoundaryArn=arn:aws:iam::<ACCOUNT_C_ID>:policy/SecretSantaPartyRuntimeBoundary
 ```
 
 ### Seed & Multi-User WebSocket Testing (Future Sandbox)
