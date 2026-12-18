@@ -1,0 +1,23 @@
+{
+  "name": "secret-santa-hosting",
+  "version": "0.1.0",
+  "private": true,
+  "description": "S3 + CloudFront (OAC) + WAF hosting stack for Secret Santa WebGL & Addressables (AWS account B)",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "synth": "cdk synth --strict",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy --all",
+    "destroy": "cdk destroy --all"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "aws-cdk": "^2.1151.0",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3"
+  }
+}

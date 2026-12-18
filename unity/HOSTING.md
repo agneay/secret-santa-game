@@ -1,28 +1,34 @@
 # Hosting & Addressables (AWS Account B)
 
-This project's WebGL build and remote Addressables are hosted on **S3 + CloudFront** in **AWS Account B** (with **AWS WAF** attached in demo week).
+This project's WebGL build and remote Addressables are hosted on **S3 + CloudFront (OAC) + AWS WAF** in **AWS Account B**, provisioned via CDK in [unity/infra](infra/).
 
-## 1. Build WebGL
+## 1. Deploy Hosting Infrastructure (CDK, `us-east-1`)
+
+CloudFront WAF Web ACLs must live in `us-east-1`. From `unity/infra/`:
+
+```powershell
+npm install
+npx cdk bootstrap   # first time only in Account B
+npx cdk deploy      # outputs BucketName, DistributionId, WebGlUrl
+```
+
+To deploy without WAF before demo week: `npx cdk deploy -c enableWaf=false`.
+
+## 2. Build WebGL
 
 In Unity:
-- Menu **Secret Santa > Rebuild All Scenes** (ensures `SignIn`, `Lobby`, `Reveal`, `Party` are in Build Settings).
+- Menu **Secret Santa > Rebuild All Scenes** (`SignIn`, `Lobby`, `Reveal`, `Party`).
 - Menu **Secret Santa > Build > WebGL** (outputs to `unity/Builds/WebGL/`).
-
-Or batch mode:
-```powershell
-Unity.exe -batchmode -nographics -projectPath unity -buildTarget WebGL -executeMethod SecretSanta.EditorTools.BuildScripts.BuildWebGL -quit
-```
 
 WebGL uses **Brotli** compression with `decompressionFallback = false` (configured in `ProjectSetup.cs`).
 
-## 2. Upload WebGL to S3 with Brotli Headers
+## 3. Upload WebGL to S3 & Invalidate CloudFront
 
-Replace `<BUCKET>` with your Account B S3 bucket name:
+Use the `BucketName` and `DistributionId` printed by `cdk deploy`:
 
 ```powershell
 # 1. HTML, JS loader, and uncompressed assets
-aws s3 sync unity/Builds/WebGL s3://<BUCKET>/ `
-  --exclude "Build/*.br" --delete
+aws s3 sync unity/Builds/WebGL s3://<BUCKET>/ --exclude "Build/*.br" --delete
 
 # 2. Brotli-compressed WebGL files (must carry Content-Encoding: br and exact Content-Type)
 aws s3 cp unity/Builds/WebGL/Build/WebGL.framework.js.br s3://<BUCKET>/Build/WebGL.framework.js.br `
@@ -33,25 +39,17 @@ aws s3 cp unity/Builds/WebGL/Build/WebGL.wasm.br s3://<BUCKET>/Build/WebGL.wasm.
 
 aws s3 cp unity/Builds/WebGL/Build/WebGL.data.br s3://<BUCKET>/Build/WebGL.data.br `
   --content-type "application/octet-stream" --content-encoding "br" --metadata-directive REPLACE
+
+# 3. Invalidate CloudFront cache
+aws cloudfront create-invalidation --distribution-id <DIST_ID> --paths "/*"
 ```
-
-## 3. CloudFront & WAF
-
-1. Create a CloudFront distribution pointing to the S3 bucket (Origin Access Control / OAC, bucket private).
-2. Set **Default root object** to `index.html`.
-3. Enable **Viewer Protocol Policy: Redirect HTTP to HTTPS**.
-4. Invalidate `/*` after each WebGL upload:
-   ```powershell
-   aws cloudfront create-invalidation --distribution-id <DIST_ID> --paths "/*"
-   ```
-5. Attach an **AWS WAF** Web ACL (AWSManagedRulesCommonRuleSet + rate limiting) during demo week.
 
 ## 4. Addressables (Avatars, Ornaments, Music)
 
-1. Install `com.unity.addressables` via Package Manager when ready to split remote bundles from the base WebGL build.
+1. Install `com.unity.addressables` via Package Manager when splitting remote bundles from the base WebGL build.
 2. Set **Remote Build Path** to `ServerData/[BuildTarget]` and **Remote Load Path** to `https://<CLOUDFRONT_DOMAIN>/addressables/[BuildTarget]`.
 3. Move `Assets/_Project/Resources/Music/` and avatar/ornament assets into an Addressables remote group, build Addressables, and sync `unity/ServerData/WebGL/` to `s3://<BUCKET>/addressables/WebGL/`.
 
 ## 5. Firehose Telemetry
 
-`AnalyticsService` (`Scripts/Analytics/AnalyticsService.cs`) batches game events (`app_open`, `sign_in`, `group_joined`, `wishlist_saved`, `draw_run`, `reveal_opened`, `party_joined`, `minigame_finished`) every **10 seconds** in the format of `docs/integration-contracts.md` section 4. Fill in `firehoseStreamName` and `firehoseEndpoint` in `AwsConfigLocal.asset`.
+`AnalyticsService` (`Scripts/Analytics/AnalyticsService.cs`) exchanges the signed-in Cognito ID token at the Cognito Identity Pool (`GetId` + `GetCredentialsForIdentity`) and sends SigV4-signed `Firehose_20150804.PutRecordBatch` requests every **10 seconds** to `https://firehose.<region>.amazonaws.com/`. Failed records (`FailedPutCount > 0`) are re-queued and the in-memory queue is capped at 500 events. Fill in `cognitoIdentityPoolId` and `firehoseStreamName` in `AwsConfigLocal.asset`.

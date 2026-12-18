@@ -25,10 +25,8 @@ namespace SecretSanta.Config
         [Tooltip("Leave empty: derived from the GraphQL URL (appsync-api → appsync-realtime-api). Set only for a custom domain.")]
         public string appSyncRealtimeUrl = "";
 
-        [Header("Telemetry (account A / B)")]
+        [Header("Telemetry (account A)")]
         public string firehoseStreamName = "";
-        [Tooltip("Optional HTTPS endpoint that forwards batched game events to Firehose.")]
-        public string firehoseEndpoint = "";
 
         [Header("Development")]
         [Tooltip("Use in-game mocks instead of AWS. Also used automatically when Cognito values are empty.")]
