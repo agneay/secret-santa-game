@@ -126,7 +126,7 @@ party/
 - **Cross-account parameters (no hardcoded ARNs, strict role-ARN-only):**
   - `-c callerRoleArns=<AccountA_RevealRoleArn>` (for `POST /party`, and default for `GET /leaderboard`)
   - `-c leaderboardCallerRoleArns=<OptionalRoleArn>` (override for `GET /leaderboard`)
-  - `-c permissionsBoundaryArn=arn:aws:iam::<account>:policy/<boundary-name>` (optional customer-managed IAM permissions boundary applied to all CloudFormation-created Account C service roles; the policy must already exist in IAM prior to `cdk deploy` and is never applied to external CDK bootstrap roles)
+  - `-c permissionsBoundaryArn=arn:aws:iam::<account>:policy/<boundary-name>` (**fail-closed default:** required customer-managed IAM permissions boundary applied to all CloudFormation-created Account C service roles; the policy must already exist in IAM prior to `cdk deploy` and is never applied to external CDK bootstrap roles. For emergency isolated sandbox testing only, `-c allowUnboundedSandbox=true` opts out of the boundary; `demo` prohibits unbounded mode.)
 - **Expected ARN formats:** `arn:aws:iam::<12-digit-account>:role/<role-name>` and `arn:aws:iam::<12-digit-account>:policy/<policy-name>`
 
 ## 8. Commands (Local Build, Tests, Synthesis, Dev Tools)
