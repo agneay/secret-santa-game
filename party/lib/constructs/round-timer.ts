@@ -69,6 +69,35 @@ export class PartyRoundTimer extends Construct {
       backoffRate: 2,
     });
 
+    const recordFinalizeFailure = new tasks.LambdaInvoke(this, 'RecordFinalizeFailure', {
+      lambdaFunction: this.finalizeFn,
+      payload: sfn.TaskInput.fromObject({
+        action: 'recordFailure',
+        gameSessionId: sfn.JsonPath.stringAt('$.gameSessionId'),
+        partyId: sfn.JsonPath.stringAt('$.partyId'),
+        groupId: sfn.JsonPath.stringAt('$.groupId'),
+        round: sfn.JsonPath.numberAt('$.round'),
+        endsAt: sfn.JsonPath.stringAt('$.endsAt'),
+        errorInfo: sfn.JsonPath.objectAt('$.error'),
+      }),
+      payloadResponseOnly: true,
+    });
+    recordFinalizeFailure.addRetry({
+      maxAttempts: 2,
+      interval: Duration.seconds(1),
+      backoffRate: 2,
+    });
+
+    const failedTerminalState = new sfn.Fail(this, 'FinalizationFailed', {
+      error: 'FinalizationExhausted',
+      cause: 'Round finalization failed after retries; failure metadata recorded for safe recovery',
+    });
+
+    finalizeTask.addCatch(recordFinalizeFailure.next(failedTerminalState), {
+      errors: ['States.ALL'],
+      resultPath: '$.error',
+    });
+
     const sfnLogGroup = new LogGroup(this, 'TimerLogs', {
       retention: config.logRetention,
       removalPolicy: config.removalPolicy,

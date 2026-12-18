@@ -162,8 +162,9 @@ export async function handleStart(
     Key: partyKeys.partyMeta(conn.partyId),
     UpdateExpression:
       'SET #status = :running, #round = :round, startsAt = :startsAt, endsAt = :endsAt, ' +
-      'startsAtEpochMs = :startsAtMs, endsAtEpochMs = :endsAtMs, lastBroadcastAtMs = :zero, updatedAt = :nowIso ' +
-      'REMOVE winnerId, finalizedAt, timerExecutionArn',
+      'startsAtEpochMs = :startsAtMs, endsAtEpochMs = :endsAtMs, lastBroadcastAtMs = :zero, ' +
+      'finalizeAttempts = :zero, updatedAt = :nowIso ' +
+      'REMOVE winnerId, finalizedAt, timerExecutionArn, resultsBroadcastAt, resultsBroadcastSummary, finalizeError, finalizeFailedAt',
     ConditionExpression: 'attribute_exists(PK) AND (#status = :lobby OR #status = :completed) AND expiresAt > :nowEpoch',
     ExpressionAttributeNames: {
       '#status': 'status',
@@ -217,6 +218,9 @@ export async function handleStart(
     throw err;
   }
 
+  // Deterministic execution name tied to partyId + round + startsAtMs prevents duplicate Step Functions
+  // executions for the same start transition, while monotonic `round` + `endsAt` ensure an orphaned
+  // execution from a timed-out StartExecution cannot finalize a later round.
   const executionName = `${conn.partyId}-r${round}-${startsAtMs}`.slice(0, 80);
   try {
     const executionArn = await deps.startTimer({
@@ -233,31 +237,48 @@ export async function handleStart(
           TableName: deps.tableName,
           Key: partyKeys.partyMeta(conn.partyId),
           UpdateExpression: 'SET timerExecutionArn = :arn',
-          ConditionExpression: '#status = :running',
-          ExpressionAttributeNames: { '#status': 'status' },
-          ExpressionAttributeValues: { ':arn': executionArn, ':running': 'RUNNING' },
+          ConditionExpression: '#status = :running AND #round = :round AND endsAt = :endsAt',
+          ExpressionAttributeNames: { '#status': 'status', '#round': 'round' },
+          ExpressionAttributeValues: {
+            ':arn': executionArn,
+            ':running': 'RUNNING',
+            ':round': round,
+            ':endsAt': endsAt,
+          },
         }),
       );
     }
   } catch (err) {
-    // Roll back to LOBBY if Step Functions timer could not be started.
-    try {
-      await deps.ddb.send(
-        new UpdateCommand({
-          TableName: deps.tableName,
-          Key: partyKeys.partyMeta(conn.partyId),
-          UpdateExpression: 'SET #status = :lobby, updatedAt = :nowIso REMOVE startsAt, endsAt, startsAtEpochMs, endsAtEpochMs',
-          ConditionExpression: '#status = :running',
-          ExpressionAttributeNames: { '#status': 'status' },
-          ExpressionAttributeValues: { ':lobby': 'LOBBY', ':running': 'RUNNING', ':nowIso': nowIso },
-        }),
-      );
-    } catch {
-      // Ignore rollback failure if state already moved.
+    if ((err as { name?: string }).name === 'ExecutionAlreadyExists') {
+      console.warn(JSON.stringify({ event: 'ws_start_timer_already_exists', partyId: conn.partyId, round }));
+    } else {
+      // Roll back to LOBBY while preserving incremented #round so any server-side orphaned SFN timer
+      // created before an ambiguous client timeout will see round !== meta.round and skip safely.
+      try {
+        await deps.ddb.send(
+          new UpdateCommand({
+            TableName: deps.tableName,
+            Key: partyKeys.partyMeta(conn.partyId),
+            UpdateExpression:
+              'SET #status = :lobby, updatedAt = :nowIso REMOVE startsAt, endsAt, startsAtEpochMs, endsAtEpochMs, timerExecutionArn',
+            ConditionExpression: '#status = :running AND #round = :round AND endsAt = :endsAt',
+            ExpressionAttributeNames: { '#status': 'status', '#round': 'round' },
+            ExpressionAttributeValues: {
+              ':lobby': 'LOBBY',
+              ':running': 'RUNNING',
+              ':round': round,
+              ':endsAt': endsAt,
+              ':nowIso': nowIso,
+            },
+          }),
+        );
+      } catch {
+        // Ignore rollback failure if state already moved.
+      }
+      console.error(JSON.stringify({ event: 'ws_start_timer_failed', partyId: conn.partyId, error: (err as Error).name }));
+      await sendErrorFrame(sender, deps, conn, 'TIMER_START_FAILED', 'Failed to start round timer', nowIso);
+      return wsResponse(502, { error: 'Failed to start round timer' });
     }
-    console.error(JSON.stringify({ event: 'ws_start_timer_failed', partyId: conn.partyId, error: (err as Error).name }));
-    await sendErrorFrame(sender, deps, conn, 'TIMER_START_FAILED', 'Failed to start round timer', nowIso);
-    return wsResponse(502, { error: 'Failed to start round timer' });
   }
 
   const broadcast = await broadcastToParty({

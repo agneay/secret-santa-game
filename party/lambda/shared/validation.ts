@@ -22,6 +22,20 @@ export function validateId(value: unknown, fieldName: string): string {
   return value;
 }
 
+export function parseRoundNumber(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new ValidationError('round must be a positive integer', 'INVALID_ROUND');
+  }
+  return value;
+}
+
+export function parseIsoTimestamp(value: unknown, fieldName: string): string {
+  if (typeof value !== 'string' || !value.trim() || !Number.isFinite(Date.parse(value))) {
+    throw new ValidationError(`${fieldName} must be a valid ISO timestamp`, 'INVALID_TIMESTAMP');
+  }
+  return value;
+}
+
 export function isExpiredEpoch(expiresAt: unknown, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
   return typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= nowSeconds;
 }
