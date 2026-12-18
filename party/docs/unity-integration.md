@@ -25,10 +25,10 @@ Before connecting to the party WebSocket:
 
 ## 2. WebSocket Endpoint & Connection Format
 
-- **Endpoint format:** `wss://<api-id>.execute-api.<region>.amazonaws.com/prod`
+- **Endpoint format:** `wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod` *(planned Account C region: `ap-south-1`, Asia Pacific — Mumbai; exact `<api-id>` supplied after deployment)*
 - **Connection URL:**
   ```text
-  wss://<api-id>.execute-api.<region>.amazonaws.com/prod?party=<gameSessionId>&token=<playerSessionId>
+  wss://<api-id>.execute-api.ap-south-1.amazonaws.com/prod?party=<gameSessionId>&token=<playerSessionId>
   ```
 - **Authentication:** API Gateway WebSocket `REQUEST` authorizer validates `party` and `token` query parameters on `$connect` using constant-time SHA-256 hash verification. Missing/expired/invalid tokens are rejected at handshake (`403` / `401`).
 - **Never log** the full connection URL or `playerSessionId` in client telemetry or console logs.
@@ -168,7 +168,38 @@ CONNECTING --($connect + sync)--> LOBBY --(countdown)--> COUNTDOWN --(now >= sta
 
 ---
 
-## 6. Pending Team Decisions
+## 6. Historical Leaderboard Authentication Options (`GET /leaderboard`)
 
-1. **Leaderboard Read Path for Unity (`GET /leaderboard`):** Team must confirm whether Unity calls an AppSync proxy in Account A (`leaderboard(groupId)`) or invokes Account C directly with Cognito Identity Pool IAM credentials.
+Account C already exposes the `GET /leaderboard?groupId=<groupId>[&limit=20&nextToken=<cursor>]` Lambda Function URL (`authType: AWS_IAM`). The WebSocket contract (`lobby`, `countdown`, `progress`, `results`, `sync`, `start`, `tap`, `echo`) does **not** change under either choice below. Because Unity must **never** embed static AWS IAM access keys, the team must choose one of two zero-secret paths:
+
+### Option A — Account A AppSync Proxy (Recommended)
+
+- **Flow:** `Unity Client (Cognito User Pools JWT)` -> `Account A AppSync (Query.leaderboard(groupId, nextToken))` -> `Account A AppSync Resolver IAM Role` -> `SigV4 GET /leaderboard` -> `Account C LeaderboardFn URL`.
+- **Auth & Cross-Account Permissions:**
+  - Unity authenticates identically to `myPartyTicket`, `myAssignment`, and `myVoiceLine` using its existing Cognito User Pools token.
+  - Account C adds Account A's AppSync resolver IAM role ARN (or dedicated Account A proxy role ARN) to `leaderboardCallerRoleArns` in CDK (`lambda:InvokeFunctionUrl` only — `Party-Data` DynamoDB remains internal to Account C).
+  - Account A checks group membership (`GroupMember` check) before proxying `groupId` to Account C.
+- **Response Contract:**
+  ```json
+  {
+    "groupId": "g-123",
+    "entries": [
+      { "userId": "u-1", "score": 120, "badges": ["fast-unwrapper", "participant"] }
+    ],
+    "nextToken": "<opaque base64 cursor, omitted on last page>"
+  }
+  ```
+- **Security Trade-Offs:** Strongest defense-in-depth — Unity handles zero AWS SigV4 signing, Account A enforces per-group authorization so a user cannot query arbitrary `groupId`s, and Account C trusts only one explicit Account A IAM role ARN. Requires adding `leaderboard` query + resolver in Account A (`backend/`).
+
+### Option B — Direct Unity Cognito Identity Pool IAM Invocation
+
+- **Flow:** `Unity Client (Cognito Identity Pool temporary STS credentials)` -> `Unity SigV4 HTTP GET /leaderboard?groupId=...` -> `Account C LeaderboardFn URL`.
+- **Auth & Cross-Account Permissions:**
+  - Unity exchanges its Cognito User Pools JWT with an Account B/A Amazon Cognito Identity Pool for short-lived STS credentials, computes AWS Signature Version 4 (`service = lambda`, `region = ap-south-1`), and calls `GET <LeaderboardUrl>/leaderboard?groupId=<groupId>`.
+  - Account C adds that Cognito Identity Pool authenticated IAM role ARN to `leaderboardCallerRoleArns` (`lambda:InvokeFunctionUrl`).
+- **Security Trade-Offs:** Avoids an Account A AppSync resolver hop, **but** pushes AWS SigV4 request signing into Unity C# / WebGL, forces Account C's `LeaderboardFn` resource policy to trust a client-facing authenticated IAM role ARN, and relies on bearer-role invocation (`groupId` knowledge without an AppSync `GroupMember` check unless Account C adds group-membership metadata or an authorizer wrapper).
+
+## 7. Pending Team Decisions
+
+1. **Leaderboard Read Path for Unity (`GET /leaderboard`):** Select **Option A** (Account A AppSync proxy — recommended) or **Option B** (direct Unity Cognito Identity Pool SigV4 IAM) above and supply the corresponding caller IAM role ARN (`leaderboardCallerRoleArns`) to Account C before `demo` deployment.
 2. **Badge Rules Sign-Off:** Currently `"fast-unwrapper"` (top scorer(s) > 0), `"speed-demon"` (`score >= 600`), and `"participant"` (`score >= 1`) are **proposed configurable defaults** pending team approval.
