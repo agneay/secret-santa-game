@@ -40,9 +40,9 @@ function parseRoleArnList(raw: string, keyName: string): string[] {
 
 /**
  * Reads and validates CDK stage configuration.
- * Account C's fixed project region is not yet confirmed in docs/integration-contracts.md,
- * so callers must supply `-c region=<aws-region>` (or `CDK_DEFAULT_REGION`) explicitly.
- * Never defaults silently to `us-east-1` and never invents cross-account role ARNs.
+ * Account C's fixed project region is configured as `ap-south-1` (Asia Pacific – Mumbai) in
+ * `party/cdk.json` and `docs/integration-contracts.md`; callers may override via `-c region=...`
+ * (or `CDK_DEFAULT_REGION`), and `config.ts` never defaults silently to `us-east-1`.
  */
 export function readStageConfig(scope: Construct): PartyStageConfig {
   const get = (key: string): string => String(scope.node.tryGetContext(key) ?? '').trim();
