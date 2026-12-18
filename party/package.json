@@ -13,7 +13,8 @@
     "seed": "tsx scripts/seed-party.ts",
     "ws-client": "tsx scripts/websocket-client.ts",
     "smoke": "tsx scripts/sigv4-test.ts",
-    "preflight": "tsx scripts/verify-iam-preflight.ts"
+    "preflight": "tsx scripts/verify-iam-preflight.ts",
+    "load-test": "tsx scripts/load-test-12-players.ts"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.279.0",
