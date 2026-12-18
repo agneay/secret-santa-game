@@ -137,6 +137,18 @@ namespace SecretSanta.EditorTools
             layout.childForceExpandHeight = false;
             Entrance(top, UiEntrance.Mode.Self, 0f);
 
+            // your avatar, top-left: opens the Account panel (avatar, effects, cursor, sign out)
+            var account = new GameObject("AccountButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            account.transform.SetParent(top.transform, false);
+            account.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0f);
+            var accountButton = account.GetComponent<Button>();
+            accountButton.transition = Selectable.Transition.None;
+            var ale = account.GetComponent<LayoutElement>();
+            ale.minWidth = ale.preferredWidth = 68f;
+            ale.minHeight = ale.preferredHeight = 68f;
+            ale.flexibleWidth = 0f;
+            screen.accountButton = accountButton;
+
             var title = Title("Title", top.transform, "Secret Santa", 60, TextAnchor.MiddleLeft);
             Layout(title.gameObject, preferredWidth: 360, flexibleWidth: 0);
 
@@ -159,8 +171,7 @@ namespace SecretSanta.EditorTools
             spacer.GetComponent<LayoutElement>().flexibleWidth = 0.001f;
 
             screen.liveText = Chip("Live", top.transform, "", 22);
-            screen.signOutButton = Btn("SignOut", top.transform, "Sign out", 190, ButtonLook.Glass);
-            Layout(screen.signOutButton.gameObject, preferredHeight: 64);
+            // Sign out now lives in the Account panel (click your avatar)
 
             top.AddComponent<FairyLights>();
             return top;
@@ -275,20 +286,6 @@ namespace SecretSanta.EditorTools
             Layout(members, flexibleWidth: 1, flexibleHeight: 1);
             Heading("MembersHeading", members.transform, "Members", 28);
 
-            // Your avatar: the six presets as round thumbnails; LobbyScreen fills it at runtime
-            var pickLabel = Label("AvatarPickerLabel", members.transform, "Your avatar in this group", 18,
-                FontStyle.Italic, TextAnchor.MiddleLeft);
-            pickLabel.color = MutedText;
-            pickLabel.GetComponent<LayoutElement>().minHeight = 24;
-            var picker = new GameObject("AvatarPicker", typeof(RectTransform), typeof(GridLayoutGroup));
-            picker.transform.SetParent(members.transform, false);
-            var grid = picker.GetComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(56, 56);
-            grid.spacing = new Vector2(10, 10);
-            grid.startAxis = GridLayoutGroup.Axis.Horizontal;
-            grid.childAlignment = TextAnchor.MiddleLeft;
-            grid.padding = new RectOffset(4, 4, 6, 6);
-            screen.avatarPicker = (RectTransform)picker.transform;
             var (membersScroll, membersContent) = ScrollList("Members", members.transform);
             Layout(membersScroll, flexibleHeight: 1, minHeight: 200);
             screen.membersText = Label("MembersText", membersContent, "", 20, FontStyle.Italic, TextAnchor.MiddleLeft);

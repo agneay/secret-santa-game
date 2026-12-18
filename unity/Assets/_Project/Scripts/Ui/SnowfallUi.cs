@@ -72,6 +72,13 @@ namespace SecretSanta.Ui
         void Update()
         {
             if (_backFlakes == null) return;
+            var on = UserPrefs.FallingSnow; // Account panel switch
+            if (_back.gameObject.activeSelf != on)
+            {
+                _back.gameObject.SetActive(on);
+                _front.gameObject.SetActive(on);
+            }
+            if (!on) return;
             var dt = Time.unscaledDeltaTime;
             var time = Time.unscaledTime;
             Wind = 14f + Mathf.Sin(time * 0.23f) * 12f;

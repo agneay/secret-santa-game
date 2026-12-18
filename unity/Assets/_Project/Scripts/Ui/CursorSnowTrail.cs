@@ -28,6 +28,13 @@ namespace SecretSanta.Ui
         void Update()
         {
             if (_layer == null) return;
+            var on = UserPrefs.CursorSnow; // Account panel switch
+            if (_layer.gameObject.activeSelf != on) _layer.gameObject.SetActive(on);
+            if (!on)
+            {
+                _hasLast = false;
+                return;
+            }
             Vector2 screen = Input.mousePosition;
             var onScreen = Application.isFocused && screen.x >= 0 && screen.y >= 0 && screen.x <= Screen.width && screen.y <= Screen.height;
             if (!onScreen || !RectTransformUtility.ScreenPointToLocalPointInRectangle(_layer, screen, _camera, out var local))

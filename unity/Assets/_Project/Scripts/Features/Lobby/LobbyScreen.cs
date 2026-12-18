@@ -25,7 +25,7 @@ namespace SecretSanta.Features.Lobby
         public const string SceneName = "Lobby";
         public const int MaxWishlistItems = 20;
         /// <summary>Seconds between quiet background refreshes, a safety net for the live subscription.</summary>
-        public const float AutoRefreshSeconds = 12f;
+        public const float AutoRefreshSeconds = 8f;
 
         [Header("Top bar")]
         public Text userText;
@@ -67,7 +67,8 @@ namespace SecretSanta.Features.Lobby
         public Button openRevealButton;
         public Button dropOutButton;
         public Button avatarButton;          // older scenes: cycles presets
-        public RectTransform avatarPicker;   // newer scenes: tap a thumbnail
+        public RectTransform avatarPicker;   // unused since the Account panel; kept so older scenes load
+        public Button accountButton;         // your avatar, top-left: opens the Account panel
 
         [Header("Status")]
         public Text statusText;
@@ -85,6 +86,9 @@ namespace SecretSanta.Features.Lobby
         readonly Dictionary<string, HashSet<string>> _seenMembers = new Dictionary<string, HashSet<string>>();
         readonly List<GameObject> _memberChips = new List<GameObject>();
         string _noGroupsDefault;
+        AccountPanel _account;
+        string _accountAvatarShown = "\u0000";
+        const string AvatarPrefKey = "ss.avatar";
         bool _refreshing;
         Coroutine _copyFlash;
         List<string> _savedItems = new List<string>();
@@ -113,7 +117,16 @@ namespace SecretSanta.Features.Lobby
             if (FindAnyObjectByType<ShootingStars>() == null) gameObject.AddComponent<ShootingStars>();
             if (string.IsNullOrEmpty(createCurrencyInput.text)) createCurrencyInput.text = "INR";
 
-            signOutButton.onClick.AddListener(OnSignOut);
+            if (signOutButton != null) signOutButton.onClick.AddListener(OnSignOut);
+            _account = AccountPanel.Create(transform);
+            _account.onPickAvatar = OnPickAccountAvatar;
+            _account.onSignOut = OnSignOut;
+            if (accountButton != null)
+            {
+                accountButton.onClick.AddListener(OpenAccount);
+                if (accountButton.GetComponent<HoverCursor>() == null) accountButton.gameObject.AddComponent<HoverCursor>();
+            }
+            RefreshAccount();
             refreshButton.onClick.AddListener(() => _ = LoadGroups());
             createButton.onClick.AddListener(OnCreate);
             joinButton.onClick.AddListener(OnJoin);
@@ -177,6 +190,7 @@ namespace SecretSanta.Features.Lobby
                 var group = await _api.CreateGroupAsync(name, budget, currency);
                 Upsert(group);
                 Select(group);
+                await ApplySavedAvatar(group);
                 createNameInput.text = "";
                 SetStatus($"Created \"{group.name}\". Share the group ID so friends can join.", false);
             });
@@ -193,6 +207,7 @@ namespace SecretSanta.Features.Lobby
                 AnalyticsService.Track("group_joined", group.id);
                 Upsert(group);
                 Select(group);
+                await ApplySavedAvatar(group);
                 joinIdInput.text = "";
                 SetStatus($"You joined \"{group.name}\".", false);
             });
@@ -297,6 +312,13 @@ namespace SecretSanta.Features.Lobby
             if (joined.Count > 0) parts.Add(string.Join(", ", joined) + " joined");
             if (left.Count > 0) parts.Add(string.Join(", ", left) + " left");
             if (before.status != after.status) parts.Add("status is now " + after.status);
+            foreach (var m in afterMembers)
+            {
+                var old = beforeMembers.Find(x => x.userId == m.userId);
+                if (old == null || old.avatarKey == m.avatarKey || string.IsNullOrEmpty(m.avatarKey)) continue;
+                var label = AvatarCatalog.Find(m.avatarKey)?.Label;
+                if (label != null) parts.Add($"{m.displayName} is now the {label}");
+            }
             return parts.Count > 0 ? string.Join(" · ", parts) + "." : null;
         }
 
@@ -358,7 +380,7 @@ namespace SecretSanta.Features.Lobby
                 dropOutButton.gameObject.SetActive(group.status != GroupStatus.REVEALED);
                 dropOutButton.interactable = _busy == 0;
             }
-            RefreshAvatarPicker(group);
+            RefreshAccount();
             if (avatarButton != null)
             {
                 var myMember = group.FindMember(me);
@@ -369,56 +391,75 @@ namespace SecretSanta.Features.Lobby
             }
         }
 
-        readonly List<(string key, Button button, Image ring, RectTransform rect)> _avatarChoices =
-            new List<(string, Button, Image, RectTransform)>();
+        // ---------- account (avatar top-left + Account panel) ----------
 
-        void RefreshAvatarPicker(Group group)
+        /// <summary>Your avatar: as set in the selected group, else in any group, else the last one you picked here.</summary>
+        string MyAvatarKey()
         {
-            if (avatarPicker == null) return;
-            if (_avatarChoices.Count == 0)
-            {
-                foreach (var preset in Ui.AvatarCatalog.Presets)
-                {
-                    var key = preset.Key;
-                    var cell = new GameObject("Pick " + preset.Label, typeof(RectTransform), typeof(Image), typeof(Button));
-                    cell.transform.SetParent(avatarPicker, false);
-                    var hit = cell.GetComponent<Image>();
-                    hit.color = new Color(1f, 1f, 1f, 0f); // invisible, just catches the click
-                    var button = cell.GetComponent<Button>();
-                    button.transition = Selectable.Transition.None;
-                    button.onClick.AddListener(() => OnPickAvatar(key));
-                    var (avatar, ring) = Ui.AvatarView.Create(cell.transform, 56f, Ui.AvatarCatalog.LoadSprite(key),
-                        preset.Color, preset.Code);
-                    var art = (RectTransform)avatar.transform;
-                    art.anchorMin = art.anchorMax = art.pivot = new Vector2(0.5f, 0.5f);
-                    art.anchoredPosition = Vector2.zero;
-                    _avatarChoices.Add((key, button, ring, art));
-                }
-            }
+            var me = AuthSession.UserId;
+            var key = _selected?.FindMember(me)?.avatarKey;
+            if (string.IsNullOrEmpty(key))
+                key = _groups.Select(g => g.FindMember(me)?.avatarKey).FirstOrDefault(k => !string.IsNullOrEmpty(k));
+            if (string.IsNullOrEmpty(key)) key = PlayerPrefs.GetString(AvatarPrefKey, "");
+            return AvatarCatalog.Find(key) != null ? key : null;
+        }
 
-            var mine = group?.FindMember(AuthSession.UserId)?.avatarKey;
-            foreach (var (key, button, ring, rect) in _avatarChoices)
+        void OpenAccount() => _account?.Open(AuthSession.Email, MyAvatarKey(), _busy > 0);
+
+        void RefreshAccount()
+        {
+            var key = MyAvatarKey();
+            if (_account != null && _account.IsOpen) _account.Refresh(AuthSession.Email, key, _busy > 0);
+            if (accountButton == null || _accountAvatarShown == key) return;
+            _accountAvatarShown = key;
+            foreach (Transform child in accountButton.transform)
+                if (child.GetComponent<Text>() == null) Destroy(child.gameObject);
+            foreach (var t in accountButton.GetComponentsInChildren<Text>(true)) t.gameObject.SetActive(false);
+            var preset = AvatarCatalog.Find(key);
+            var email = AuthSession.Email ?? "?";
+            var (avatar, _) = AvatarView.Create(accountButton.transform, 64f, AvatarCatalog.LoadSprite(key),
+                preset?.Color ?? new Color(0.36f, 0.66f, 1f),
+                preset?.Code ?? (email.Length > 0 ? char.ToUpperInvariant(email[0]).ToString() : "?"));
+            var rt = (RectTransform)avatar.transform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = Vector2.zero;
+            avatar.AddComponent<PopIn>().duration = 0.35f;
+        }
+
+        /// <summary>The Account panel's avatar choice applies to every group you're in.</summary>
+        async void OnPickAccountAvatar(string key)
+        {
+            if (_busy > 0 || AvatarCatalog.Find(key) == null) return;
+            PlayerPrefs.SetString(AvatarPrefKey, key);
+            PlayerPrefs.Save();
+            var label = AvatarCatalog.Find(key)?.Label;
+            await Run($"Setting your avatar to {label}…", async () =>
             {
-                var chosen = key == mine;
-                ring.color = chosen ? Ui.AvatarView.SelectedRing : Ui.AvatarView.RingColour;
-                var s = chosen ? 1.1f : 0.92f;
-                rect.localScale = new Vector3(s, s, 1f);
-                button.interactable = _busy == 0 && group != null;
+                await ApplyAvatarEverywhere(key);
+                SetStatus($"You're the {label} in all your groups.", false);
+            });
+            RefreshAccount();
+        }
+
+        async Task ApplyAvatarEverywhere(string key)
+        {
+            var me = AuthSession.UserId;
+            foreach (var g in _groups.ToList())
+            {
+                if (g.FindMember(me)?.avatarKey == key) continue;
+                var updated = await _api.SetAvatarAsync(g.id, key);
+                if (updated != null) OnGroupUpdated(updated);
             }
         }
 
-        async void OnPickAvatar(string key)
+        /// <summary>A group you just made or joined gets the avatar you picked in the Account panel.</summary>
+        async Task ApplySavedAvatar(Group group)
         {
-            if (_selected == null || _busy > 0) return;
-            if (_selected.FindMember(AuthSession.UserId)?.avatarKey == key) return;
-            var groupId = _selected.id;
-            var label = Ui.AvatarCatalog.Find(key)?.Label;
-            await Run($"Setting your avatar to {label}…", async () =>
-            {
-                var updated = await _api.SetAvatarAsync(groupId, key);
-                OnGroupUpdated(updated);
-                SetStatus($"You're the {label} in this group.", false);
-            });
+            var key = PlayerPrefs.GetString(AvatarPrefKey, "");
+            if (group == null || AvatarCatalog.Find(key) == null) return;
+            if (group.FindMember(AuthSession.UserId)?.avatarKey == key) return;
+            var updated = await _api.SetAvatarAsync(group.id, key);
+            if (updated != null) OnGroupUpdated(updated);
         }
 
         async void OnCycleAvatar()
@@ -732,8 +773,14 @@ namespace SecretSanta.Features.Lobby
             var am = a.members ?? new List<Member>();
             var bm = b.members ?? new List<Member>();
             if (am.Count != bm.Count) return true;
-            var ids = new HashSet<string>(am.Select(m => m.userId));
-            return bm.Any(m => !ids.Contains(m.userId));
+            // compare each member, not just who is in the group: avatars, names and cities change too
+            var before = am.ToDictionary(m => m.userId ?? "", m => m);
+            foreach (var m in bm)
+            {
+                if (!before.TryGetValue(m.userId ?? "", out var old)) return true;
+                if (old.avatarKey != m.avatarKey || old.displayName != m.displayName || old.city != m.city) return true;
+            }
+            return false;
         }
 
         static string Plain(string text) => (text ?? "").Replace("<", "‹").Replace(">", "›");
