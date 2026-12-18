@@ -84,11 +84,24 @@ namespace SecretSanta.Ui
         public static Sprite RoundedRing => _ring ? _ring : _ring = RoundedRect(128, BakedRadius, 2.5f);
 
         /// <summary>Very soft rounded blob for shadows and hover glows (9-sliced).</summary>
-        public static Sprite Glow => _glow ? _glow : _glow = Make(128, 128, 56, (x, y) =>
+        /// <summary>Feather width of <see cref="Glow"/>, in texture pixels: the glow is fully clear this far out.</summary>
+        public const float GlowFeather = 44f;
+
+        /// <summary>
+        /// Very soft halo for hover glows (9-sliced): solid inside a rounded rectangle inset by
+        /// <see cref="GlowFeather"/>, fading smoothly to fully transparent at the texture's edge,
+        /// so no box outline ever shows.
+        /// </summary>
+        public static Sprite Glow => _glow ? _glow : _glow = Make(128, 128, 62, (x, y) =>
         {
-            var d = RoundedDistance(x, y, 128, 128, 40f) ; // negative inside
-            var a = Mathf.Clamp01(1f - (d + 40f) / 56f);
-            return a * a * (3f - 2f * a);
+            const float inner = 18f;                                   // corner radius of the solid core
+            var px = Mathf.Abs(x + 0.5f - 64f) - (64f - GlowFeather - inner);
+            var py = Mathf.Abs(y + 0.5f - 64f) - (64f - GlowFeather - inner);
+            var outside = Mathf.Sqrt(Mathf.Max(px, 0f) * Mathf.Max(px, 0f) + Mathf.Max(py, 0f) * Mathf.Max(py, 0f))
+                          + Mathf.Min(Mathf.Max(px, py), 0f) - inner;  // signed distance to the core
+            var t = Mathf.Clamp01(outside / GlowFeather);
+            var a = 1f - t;
+            return a * a * a * (a * (a * 6f - 15f) + 10f);              // smootherstep: reaches 0 with zero slope
         });
 
         /// <summary>Vertical fade: opaque at the bottom, clear at the top (for vignettes and floors).</summary>

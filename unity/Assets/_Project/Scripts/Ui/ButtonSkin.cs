@@ -16,6 +16,9 @@ namespace SecretSanta.Ui
     {
         public ButtonLook look = ButtonLook.Pine;
         public float radius = 26f;
+
+        /// <summary>How far the glow reaches past the button's edge, in canvas units.</summary>
+        const float GlowSpread = 22f;
         public bool shine = true;
         public TextAnchor textAlign = TextAnchor.MiddleCenter;
 
@@ -67,6 +70,7 @@ namespace SecretSanta.Ui
                 _glow = glowGo.GetComponent<Image>();
                 _glow.sprite = UiShapes.Glow;
                 _glow.type = Image.Type.Sliced;
+                _glow.pixelsPerUnitMultiplier = UiShapes.GlowFeather / GlowSpread; // feather = spread in canvas units
                 _glow.color = glow;
                 _glow.raycastTarget = false;
             }
@@ -159,8 +163,8 @@ namespace SecretSanta.Ui
             g.anchorMin = _rect.anchorMin;
             g.anchorMax = _rect.anchorMax;
             g.pivot = _rect.pivot;
-            g.sizeDelta = _rect.sizeDelta + new Vector2(64f, 64f) * _scale;
-            g.anchoredPosition = _rect.anchoredPosition + new Vector2(0f, -6f);
+            g.sizeDelta = _rect.sizeDelta * _scale + new Vector2(GlowSpread, GlowSpread) * 2f;
+            g.anchoredPosition = _rect.anchoredPosition + new Vector2(0f, -3f);
             g.localScale = Vector3.one;
         }
 
@@ -179,7 +183,8 @@ namespace SecretSanta.Ui
             {
                 var gc = _glow.color;
                 var baseAlpha = Colours(look).glow.a * (interactable ? 1f : 0f);
-                gc.a = Mathf.Lerp(gc.a, baseAlpha * (0.6f + 1.8f * hoverTarget), 1f - Mathf.Exp(-10f * dt));
+                // faint at rest, a gentle bloom on hover
+                gc.a = Mathf.Lerp(gc.a, baseAlpha * (0.35f + 0.85f * hoverTarget), 1f - Mathf.Exp(-10f * dt));
                 _glow.color = gc;
             }
 
