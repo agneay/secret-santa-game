@@ -201,8 +201,6 @@ namespace SecretSanta.EditorTools
             var buttons = Group("Buttons", wish.transform, true);
             screen.saveWishlistButton = Btn("Save", buttons.transform, "Save wishlist");
             screen.giftIdeasButton = Btn("GiftIdeas", buttons.transform, "Get gift ideas");
-            var delivery = wish.AddComponent<WishlistDeliveryFx>();
-            delivery.saveButton = screen.saveWishlistButton;
 
             var (ideasScroll, ideasContent) = ScrollList("Ideas", wish.transform);
             Layout(ideasScroll, flexibleHeight: 1, minHeight: 120);
