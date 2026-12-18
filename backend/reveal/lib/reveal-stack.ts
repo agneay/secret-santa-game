@@ -8,7 +8,8 @@
  *
  * Any hard failure ends in RevealFailed and raises an alarm. openParty is one transaction,
  * so a failed run leaves the group DRAWN and the workflow can simply run again.
- * Schedules and push come in the next version.
+ * RevealTick (EventBridge Scheduler, every minute) starts the workflow for each DRAWN group
+ * whose revealAt has arrived. Push comes next.
  */
 import * as path from 'path';
 import { CfnOutput, Duration, RemovalPolicy, Stack, StackProps, Tags } from 'aws-cdk-lib';
@@ -33,6 +34,8 @@ import {
   Succeed,
 } from 'aws-cdk-lib/aws-stepfunctions';
 import { LambdaInvoke } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { Schedule, ScheduleExpression } from 'aws-cdk-lib/aws-scheduler';
+import { LambdaInvoke as ScheduleLambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
 import { Construct } from 'constructs';
 import { regionFromFunctionUrl } from '../../lambda/shared/function-url';
 import type { StageConfig } from '../../lib/config';
@@ -186,10 +189,44 @@ export class RevealStack extends Stack {
     });
     if (props.alarmTopic) alarm.addAlarmAction(new SnsAction(props.alarmTopic));
 
+    // ---------- Reveal tick: start reveals when revealAt arrives ----------
+    // -c revealTick=false creates the schedule disabled (handy while testing by hand).
+    const tickEnabled = String(this.node.tryGetContext('revealTick') ?? 'true').trim() !== 'false';
+    const tickFn = new NodejsFunction(this, 'RevealTickFn', {
+      entry: path.join(LAMBDAS, 'reveal-tick.ts'),
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(50), // finishes before the next tick
+      environment: { GROUPS_TABLE: tables.groups.tableName, STATE_MACHINE_ARN: this.stateMachine.stateMachineArn },
+      logGroup: new LogGroup(this, 'RevealTickFnLogs', { retention: RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }),
+      bundling: { minify: true, sourceMap: true, target: 'node22' },
+    });
+    tables.groups.grantReadData(tickFn);
+    this.stateMachine.grantStartExecution(tickFn);
+
+    new Schedule(this, 'RevealTick', {
+      description: 'Every minute: start the reveal for DRAWN groups whose revealAt has arrived',
+      schedule: ScheduleExpression.rate(Duration.minutes(1)),
+      target: new ScheduleLambdaInvoke(tickFn, { retryAttempts: 0 }), // the next tick is the retry
+      enabled: tickEnabled,
+    });
+
+    const tickAlarm = new Alarm(this, 'RevealTickErrorsAlarm', {
+      metric: tickFn.metricErrors({ period: Duration.minutes(5), statistic: 'Sum' }),
+      threshold: 3,
+      evaluationPeriods: 1,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+      alarmDescription: 'The reveal tick keeps failing, so scheduled reveals may not start.',
+    });
+    if (props.alarmTopic) tickAlarm.addAlarmAction(new SnsAction(props.alarmTopic));
+
     const out = (name: string, value: string, description: string) => new CfnOutput(this, name, { value, description });
     out('RevealStateMachineArn', this.stateMachine.stateMachineArn, 'Start with {"groupId":"..."}');
     out('RevealWorkerRoleArn', role.roleArn, 'Allow this role on POST /party (Prasanna) and POST /voice (Deeraj)');
     out('RevealPartyMode', party.partyBaseUrl ? 'live' : 'mock', 'Whether OpenParty calls the real Party API');
+    out('RevealTickState', tickEnabled ? 'enabled (every minute)' : 'disabled', 'Starts reveals automatically at revealAt');
     out('RevealVoiceMode', config.aiBaseUrl ? 'live' : 'mock', 'Whether WarmVoices calls the AI API');
   }
 }
