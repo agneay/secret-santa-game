@@ -66,7 +66,8 @@ namespace SecretSanta.Features.Lobby
         public Button runDrawButton;
         public Button openRevealButton;
         public Button dropOutButton;
-        public Button avatarButton;
+        public Button avatarButton;          // older scenes: cycles presets
+        public RectTransform avatarPicker;   // newer scenes: tap a thumbnail
 
         [Header("Status")]
         public Text statusText;
@@ -357,6 +358,7 @@ namespace SecretSanta.Features.Lobby
                 dropOutButton.gameObject.SetActive(group.status != GroupStatus.REVEALED);
                 dropOutButton.interactable = _busy == 0;
             }
+            RefreshAvatarPicker(group);
             if (avatarButton != null)
             {
                 var myMember = group.FindMember(me);
@@ -365,6 +367,58 @@ namespace SecretSanta.Features.Lobby
                 if (lbl != null) lbl.text = preset != null ? $"Avatar: {preset.Value.Label}" : "Pick avatar";
                 avatarButton.interactable = _busy == 0;
             }
+        }
+
+        readonly List<(string key, Button button, Image ring, RectTransform rect)> _avatarChoices =
+            new List<(string, Button, Image, RectTransform)>();
+
+        void RefreshAvatarPicker(Group group)
+        {
+            if (avatarPicker == null) return;
+            if (_avatarChoices.Count == 0)
+            {
+                foreach (var preset in Ui.AvatarCatalog.Presets)
+                {
+                    var key = preset.Key;
+                    var cell = new GameObject("Pick " + preset.Label, typeof(RectTransform), typeof(Image), typeof(Button));
+                    cell.transform.SetParent(avatarPicker, false);
+                    var hit = cell.GetComponent<Image>();
+                    hit.color = new Color(1f, 1f, 1f, 0f); // invisible, just catches the click
+                    var button = cell.GetComponent<Button>();
+                    button.transition = Selectable.Transition.None;
+                    button.onClick.AddListener(() => OnPickAvatar(key));
+                    var (avatar, ring) = Ui.AvatarView.Create(cell.transform, 56f, Ui.AvatarCatalog.LoadSprite(key),
+                        preset.Color, preset.Code);
+                    var art = (RectTransform)avatar.transform;
+                    art.anchorMin = art.anchorMax = art.pivot = new Vector2(0.5f, 0.5f);
+                    art.anchoredPosition = Vector2.zero;
+                    _avatarChoices.Add((key, button, ring, art));
+                }
+            }
+
+            var mine = group?.FindMember(AuthSession.UserId)?.avatarKey;
+            foreach (var (key, button, ring, rect) in _avatarChoices)
+            {
+                var chosen = key == mine;
+                ring.color = chosen ? Ui.AvatarView.SelectedRing : Ui.AvatarView.RingColour;
+                var s = chosen ? 1.1f : 0.92f;
+                rect.localScale = new Vector3(s, s, 1f);
+                button.interactable = _busy == 0 && group != null;
+            }
+        }
+
+        async void OnPickAvatar(string key)
+        {
+            if (_selected == null || _busy > 0) return;
+            if (_selected.FindMember(AuthSession.UserId)?.avatarKey == key) return;
+            var groupId = _selected.id;
+            var label = Ui.AvatarCatalog.Find(key)?.Label;
+            await Run($"Setting your avatar to {label}…", async () =>
+            {
+                var updated = await _api.SetAvatarAsync(groupId, key);
+                OnGroupUpdated(updated);
+                SetStatus($"You're the {label} in this group.", false);
+            });
         }
 
         async void OnCycleAvatar()
@@ -547,8 +601,6 @@ namespace SecretSanta.Features.Lobby
                 var tags = new List<(string, Color)>();
                 if (m.userId == me) tags.Add(("you", MemberChips.YouTag));
                 if (m.userId == group.organiserId) tags.Add(("organiser", MemberChips.OrganiserTag));
-                var avatarPreset = Ui.AvatarCatalog.Find(m.avatarKey);
-                if (avatarPreset != null) tags.Add((avatarPreset.Value.Label, avatarPreset.Value.Color));
                 var city = string.IsNullOrEmpty(m.city) ? "" : $"  ·  {m.city}";
                 var highlight = query.Length > 0 && (m.displayName ?? "").ToLowerInvariant().Contains(query);
                 var chip = MemberChips.Create(parent, m.displayName ?? "?", city, tags.ToArray(), highlight, m.avatarKey);

@@ -263,7 +263,6 @@ namespace SecretSanta.EditorTools
             screen.runDrawButton = Btn("RunDraw", drawRow.transform, "Run draw", look: ButtonLook.Gold);
             screen.openRevealButton = Btn("OpenReveal", drawRow.transform, "Open reveal", look: ButtonLook.Berry);
             screen.openRevealButton.gameObject.AddComponent<Pulse>();
-            screen.avatarButton = Btn("Avatar", drawRow.transform, "Pick avatar", look: ButtonLook.Ice);
             screen.dropOutButton = Btn("DropOut", drawRow.transform, "Drop out", look: ButtonLook.Danger);
 
             var columns = Row("Columns", detail.transform, 980f, 22);
@@ -274,6 +273,21 @@ namespace SecretSanta.EditorTools
             var members = Group("MembersColumn", columns.transform, false, 10);
             Layout(members, flexibleWidth: 1, flexibleHeight: 1);
             Heading("MembersHeading", members.transform, "Members", 28);
+
+            // Your avatar: the six presets as round thumbnails; LobbyScreen fills it at runtime
+            var pickLabel = Label("AvatarPickerLabel", members.transform, "Your avatar in this group", 18,
+                FontStyle.Italic, TextAnchor.MiddleLeft);
+            pickLabel.color = MutedText;
+            pickLabel.GetComponent<LayoutElement>().minHeight = 24;
+            var picker = new GameObject("AvatarPicker", typeof(RectTransform), typeof(GridLayoutGroup));
+            picker.transform.SetParent(members.transform, false);
+            var grid = picker.GetComponent<GridLayoutGroup>();
+            grid.cellSize = new Vector2(56, 56);
+            grid.spacing = new Vector2(10, 10);
+            grid.startAxis = GridLayoutGroup.Axis.Horizontal;
+            grid.childAlignment = TextAnchor.MiddleLeft;
+            grid.padding = new RectOffset(4, 4, 6, 6);
+            screen.avatarPicker = (RectTransform)picker.transform;
             var (membersScroll, membersContent) = ScrollList("Members", members.transform);
             Layout(membersScroll, flexibleHeight: 1, minHeight: 200);
             screen.membersText = Label("MembersText", membersContent, "", 20, FontStyle.Italic, TextAnchor.MiddleLeft);

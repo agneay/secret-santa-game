@@ -38,38 +38,13 @@ namespace SecretSanta.Ui
             h.childControlWidth = h.childControlHeight = true;
             h.childForceExpandWidth = h.childForceExpandHeight = false;
             var le = row.GetComponent<LayoutElement>();
-            le.minHeight = le.preferredHeight = 62f;
+            le.minHeight = le.preferredHeight = 64f;
 
-            // avatar (preset sprite or preset badge, falling back to initials if null/unknown)
+            // avatar: the preset picture when there is one, else a coloured circle with initials
             var preset = AvatarCatalog.Find(avatarKey);
             var avatarSprite = preset != null ? AvatarCatalog.LoadSprite(avatarKey) : null;
-
-            var avatar = new GameObject("Avatar", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-            avatar.transform.SetParent(row.transform, false);
-            var avatarImage = avatar.GetComponent<Image>();
-            avatarImage.color = avatarSprite != null ? Color.white : (preset?.Color ?? ColourFor(displayName));
-            if (avatarSprite != null)
-            {
-                avatarImage.sprite = avatarSprite;
-                avatarImage.preserveAspect = true;
-            }
-            avatarImage.raycastTarget = false;
-            var circle = avatar.AddComponent<RoundedImage>();
-            circle.radius = 23f;
-            if (avatarSprite == null) circle.Apply();
-            var ale = avatar.GetComponent<LayoutElement>();
-            ale.minWidth = ale.preferredWidth = 46f;
-            ale.minHeight = ale.preferredHeight = 46f;
-            if (avatarSprite == null)
-            {
-                var badgeText = preset?.Code ?? Initial(displayName);
-                var initial = NewText("Initial", avatar.transform, badgeText, preset != null ? 18 : 24, UiFonts.Display,
-                    Color.white, TextAnchor.MiddleCenter);
-                var irt = initial.rectTransform;
-                irt.anchorMin = Vector2.zero;
-                irt.anchorMax = Vector2.one;
-                irt.offsetMin = irt.offsetMax = Vector2.zero;
-            }
+            AvatarView.Create(row.transform, 48f, avatarSprite,
+                preset?.Color ?? ColourFor(displayName), preset?.Code ?? Initial(displayName));
 
             // name
             var name = NewText("Name", row.transform, displayName + detail, 24, UiFonts.Bold, UiPalette.Snow,
