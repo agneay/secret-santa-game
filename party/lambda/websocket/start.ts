@@ -195,7 +195,7 @@ export async function handleStart(
               Update: {
                 TableName: deps.tableName,
                 Key: partyKeys.player(conn.partyId, p.userId),
-                UpdateExpression: 'SET score = :zero, updatedAt = :nowIso REMOVE lastSeq, lastTapAtMs, badges',
+                UpdateExpression: 'SET score = :zero, updatedAt = :nowIso REMOVE lastSeq, lastTapAtMs, tapTokens, badges',
                 ConditionExpression: 'attribute_exists(PK)',
                 ExpressionAttributeValues: {
                   ':zero': 0,

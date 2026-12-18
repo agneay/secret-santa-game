@@ -5,7 +5,7 @@ import { cleanupStaleConnection } from '../shared/connection-cleanup';
 import { getDdbClient, partyKeys, queryPartyPlayers, requireTableName } from '../shared/dynamodb';
 import { formatErrorMessage, formatProgressMessage, wsResponse } from '../shared/responses';
 import type { ConnectionItem, PartyMetaItem, PlayerItem } from '../shared/types';
-import { capTapByElapsed, isExpiredEpoch, parseTapPayload, ValidationError } from '../shared/validation';
+import { consumeTapTokens, isExpiredEpoch, parseTapPayload, ValidationError } from '../shared/validation';
 import { broadcastToParty } from '../utils/broadcast';
 import {
   type ConnectionSender,
@@ -122,32 +122,61 @@ export async function handleTap(
     await sendTapError(sender, deps, conn, 'ROUND_ENDED', 'The round timer has already ended', nowIso);
     return wsResponse(400, { error: 'Round already ended' });
   }
+  if ((player.lastSeq ?? 0) >= payload.seq) {
+    await sendTapError(sender, deps, conn, 'DUPLICATE_SEQ', 'Tap sequence already processed', nowIso);
+    return wsResponse(409, { error: 'Duplicate or out-of-order sequence number' });
+  }
 
   const maxRate = deps.maxTapsPerSecond ?? MAX_TAPS_PER_SECOND;
   let currentPlayer = player;
   let effectiveTaps = 0;
   let recorded = false;
+  let rateLimited = false;
 
-  // Retry once on concurrent lastTapAtMs race so consecutive bursts are elapsed-capped rather than dropped.
+  // Retry once on concurrent lastTapAtMs/tapTokens race so legitimate jittered bursts succeed
+  // while rapid floods are strictly bounded by the token bucket & cumulative round cap.
   for (let attempt = 0; attempt < 2 && !recorded; attempt++) {
-    effectiveTaps = capTapByElapsed(payload.n, currentPlayer.lastTapAtMs, nowMs, maxRate);
+    const decision = consumeTapTokens({
+      requested: payload.n,
+      currentTokens: currentPlayer.tapTokens,
+      lastTapAtMs: currentPlayer.lastTapAtMs,
+      nowMs,
+      startsAtEpochMs: meta.startsAtEpochMs,
+      endsAtEpochMs: meta.endsAtEpochMs,
+      currentScore: typeof currentPlayer.score === 'number' ? currentPlayer.score : 0,
+      maxTapsPerSecond: maxRate,
+    });
+    if (decision.accepted < 1) {
+      rateLimited = true;
+      break;
+    }
+
+    effectiveTaps = decision.accepted;
+    const maxPriorScore = decision.maxAllowedScore - effectiveTaps;
     const hasLastTap = typeof currentPlayer.lastTapAtMs === 'number';
+    const hasTokens = typeof currentPlayer.tapTokens === 'number';
     const tapCond = hasLastTap ? 'lastTapAtMs = :expectedTapAtMs' : 'attribute_not_exists(lastTapAtMs)';
+    const tokensCond = hasTokens ? 'tapTokens = :expectedTokens' : 'attribute_not_exists(tapTokens)';
     try {
       await deps.ddb.send(
         new UpdateCommand({
           TableName: deps.tableName,
           Key: partyKeys.player(conn.partyId, conn.userId),
-          UpdateExpression: 'SET lastSeq = :seq, lastTapAtMs = :nowMs, updatedAt = :nowIso ADD score :taps',
+          UpdateExpression:
+            'SET lastSeq = :seq, lastTapAtMs = :nowMs, tapTokens = :nextTokens, updatedAt = :nowIso ADD score :taps',
           ConditionExpression:
-            `attribute_exists(PK) AND connectionId = :cid AND (attribute_not_exists(lastSeq) OR lastSeq < :seq) AND ${tapCond}`,
+            `attribute_exists(PK) AND connectionId = :cid AND (attribute_not_exists(lastSeq) OR lastSeq < :seq) ` +
+            `AND ${tapCond} AND ${tokensCond} AND (attribute_not_exists(score) OR score <= :maxPriorScore)`,
           ExpressionAttributeValues: {
             ':seq': payload.seq,
             ':nowMs': nowMs,
+            ':nextTokens': decision.nextTokens,
             ':nowIso': nowIso,
             ':taps': effectiveTaps,
             ':cid': connectionId,
+            ':maxPriorScore': maxPriorScore,
             ...(hasLastTap ? { ':expectedTapAtMs': currentPlayer.lastTapAtMs } : {}),
+            ...(hasTokens ? { ':expectedTokens': currentPlayer.tapTokens } : {}),
           },
         }),
       );
@@ -173,6 +202,11 @@ export async function handleTap(
       }
       currentPlayer = latest;
     }
+  }
+
+  if (rateLimited) {
+    await sendTapError(sender, deps, conn, 'RATE_LIMITED', 'Tap rate limit exceeded; slow down slightly', nowIso);
+    return wsResponse(429, { error: 'Tap rate limit exceeded' });
   }
 
   if (!recorded) {

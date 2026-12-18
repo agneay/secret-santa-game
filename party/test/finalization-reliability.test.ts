@@ -607,7 +607,7 @@ describe('D. Tap concurrency, ordering, and elapsed-time cap integrity', () => {
     expect(frames.at(-1)).toMatchObject({ type: 'error', code: 'DUPLICATE_SEQ' });
     expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(6);
 
-    // Concurrent lastTapAtMs optimistic contention: attempt 0 sees stale lastTapAtMs, attempt 1 reads updated lastTapAtMs (at +1500ms -> +200ms elapsed -> cap 5 -> adds 3).
+    // Concurrent lastTapAtMs optimistic contention: attempt 0 sees stale lastTapAtMs, attempt 1 reads updated lastTapAtMs (at +1500ms -> +100ms elapsed -> floor(2.4)=2 -> adds 2).
     const origSend = ddb.send as unknown as (cmd: unknown) => Promise<unknown>;
     let injectedFirstUpdateRace = false;
     const retryRaceDdb = {
@@ -619,6 +619,7 @@ describe('D. Tap concurrency, ordering, and elapsed-time cap integrity', () => {
             ...store.get('PARTY#p1|PLAYER#u-1')!,
             lastSeq: 4,
             lastTapAtMs: startsAtMs + 1400,
+            tapTokens: 0,
             score: 8,
           });
         }
@@ -633,8 +634,8 @@ describe('D. Tap concurrency, ordering, and elapsed-time cap integrity', () => {
       now: () => new Date(startsAtMs + 1500),
     });
     expect(recoveredTap).toEqual({ statusCode: 200 });
-    // Elapsed from updated +1400ms to +1500ms = 100ms -> ceil(0.1 * 24) = 3 (capped, NOT 5!).
-    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(11);
+    // Elapsed from updated +1400ms to +1500ms = 100ms -> floor(0.1 * 24) = 2 (capped, NOT 5!).
+    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(10);
     expect(store.get('PARTY#p1|PLAYER#u-1')?.lastSeq).toBe(5);
 
     // Double persistent optimistic contention hits 409 TAP_CONFLICT after 2 attempts without incrementing score.
@@ -662,7 +663,7 @@ describe('D. Tap concurrency, ordering, and elapsed-time cap integrity', () => {
     expect(conflictCount).toBe(2);
     expect(conflictRes).toMatchObject({ statusCode: 409 });
     expect(frames.at(-1)).toMatchObject({ type: 'error', code: 'TAP_CONFLICT' });
-    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(11);
+    expect(store.get('PARTY#p1|PLAYER#u-1')?.score).toBe(10);
   });
 });
 
