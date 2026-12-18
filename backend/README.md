@@ -80,7 +80,8 @@ Context values (in `cdk.json` or with `-c key=value`):
 | `aiBaseUrl` | Deeraj's AI API base URL, a Lambda function URL (`https://<id>.lambda-url.<region>.on.aws`). Requests are signed for the Region in its hostname, since account D is in ap-southeast-2. Empty: `giftIdeas` and `myVoiceLine` return mock answers |
 | `aiAccountId` | Account D's ID, so our Lambdas may call its function URLs |
 | `partyBaseUrl` | Prasanna's Party API function URL (account C, ap-south-1). Empty: the reveal workflow uses a mocked `POST /party`, sandbox only |
-| `partyAccountId` | Account C's ID, set together with `partyBaseUrl` |
+| `partyAccountId` | Account C's ID, set together with `partyBaseUrl` or `leaderboardUrl` |
+| `leaderboardUrl` | Prasanna's `LeaderboardUrl` function URL (account C). The `leaderboard` query calls its `GET /leaderboard`, signed for ap-south-1. Empty: mock totals for the group's members |
 | `alarmEmail` | Optional. Alarm emails go here (confirm the subscription email); the reveal workflow's alarm uses the same topic |
 
 ## Hand-over to teammates (stack outputs)
@@ -88,6 +89,7 @@ Context values (in `cdk.json` or with `-c key=value`):
 After a deploy, `SecretSanta-<stage>-Api` prints `GraphqlUrl`, `UserPoolId`, `UserPoolClientId`
 and `IdentityPoolId` for Chetan, `GraphqlApiArn` for Deeraj's workflow, and `GiftIdeasRoleArn` /
 `VoiceLineRoleArn` for Deeraj to allow in account D. `-Telemetry` prints the stream name.
+`-Api` also prints `LeaderboardRoleArn`, which Prasanna allows on `GET /leaderboard`.
 `-Reveal` prints `RevealWorkerRoleArn`, which Deeraj allows on `POST /voice` and Prasanna on
 `POST /party`, and `RevealStateMachineArn`, which you start with `{"groupId":"..."}`.
 

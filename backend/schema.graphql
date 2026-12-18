@@ -49,6 +49,14 @@ type PartyTicket {
 # A fresh presigned link to the player's own "You drew …" clip. Owner-only.
 type VoiceLine { url: AWSURL!, expiresAt: AWSDateTime! }
 
+# One player's running total across all of the group's party rounds. Members only.
+type LeaderboardEntry {
+  userId: ID!
+  displayName: String!     # from the group's members
+  score: Int!              # sum over every finished round
+  badges: [String!]!       # union of badges earned in any round
+}
+
 enum GroupStatus { OPEN DRAWN REVEALED }
 
 type Query {
@@ -58,6 +66,7 @@ type Query {
   myPartyTicket(groupId: ID!): PartyTicket     # null until the party opens
   myVoiceLine(groupId: ID!): VoiceLine         # only when status is REVEALED; resolver calls POST /voice (account D)
   giftIdeas(groupId: ID!): [String!]!          # resolver calls the AI API (account D)
+  leaderboard(groupId: ID!): [LeaderboardEntry!]!  # members only; resolver calls GET /leaderboard (account C)
 }
 
 type Mutation {

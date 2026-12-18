@@ -55,3 +55,5 @@ unity/*.slnx
 
 # Source music (copied into unity/Assets/_Project/Resources/Music)
 /music/
+# Local deploy outputs (IDs and ARNs); never commit
+cdk-outputs.json
