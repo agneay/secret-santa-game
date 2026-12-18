@@ -66,4 +66,36 @@ namespace SecretSanta.Api
 
         [Preserve] public Wishlist() { }
     }
+
+    [Preserve]
+    public sealed class Assignment
+    {
+        public string groupId;
+        public string giverId;
+        public string receiverId;
+        public string receiverName;
+
+        [Preserve] public Assignment() { }
+    }
+
+    [Preserve]
+    public sealed class PartyTicket
+    {
+        public string groupId;
+        public string userId;
+        public string gameSessionId;
+        public string endpoint;
+        public string playerSessionId;
+
+        [Preserve] public PartyTicket() { }
+    }
+
+    [Preserve]
+    public sealed class VoiceLine
+    {
+        public string url;
+        public string expiresAt;
+
+        [Preserve] public VoiceLine() { }
+    }
 }
