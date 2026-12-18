@@ -603,19 +603,19 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
     expect(deliveredByConn.get('conn-u1')?.some((m) => (m as { type: string }).type === 'lobby')).toBe(true);
 
     // 3. u-1 starts the round -> Step Functions timer scheduled.
-    let timerInput: { gameSessionId: string; endsAt: string } | undefined;
+    let timerInput: { gameSessionId: string; round: number; endsAt: string } | undefined;
     const startRes = await handleStart(wsMsgEvent('conn-u1', JSON.stringify({ action: 'start' })), {
       ddb: stateDb.ddb,
       tableName: 'PartyState',
       createSender,
       now: () => new Date(BASE_MS + 3000),
       startTimer: async (input) => {
-        timerInput = { gameSessionId: input.gameSessionId, endsAt: input.endsAt };
+        timerInput = { gameSessionId: input.gameSessionId, round: input.round, endsAt: input.endsAt };
         return 'arn:aws:states:ap-south-1:123456789012:execution:timer:e2e';
       },
     });
     expect(startRes).toEqual({ statusCode: 200 });
-    expect(timerInput?.gameSessionId).toBe('pty-e2e');
+    expect(timerInput).toMatchObject({ gameSessionId: 'pty-e2e', round: 1 });
 
     // 4. u-1 taps (5); u-2 reconnects onto conn-u2-b mid-round, taps (6), old socket blocked; u-3 never joined.
     const roundStartMs = BASE_MS + 8000;
@@ -658,7 +658,7 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
 
     // 5. Timer expires -> finalizePartyRound runs, then a duplicate execution is safely idempotent.
     const fin1 = await finalizePartyRound(
-      { gameSessionId: timerInput!.gameSessionId, endsAt: timerInput!.endsAt },
+      { gameSessionId: timerInput!.gameSessionId, round: timerInput!.round, endsAt: timerInput!.endsAt },
       {
         ddb: {
           send: vi.fn((cmd: unknown) => {
@@ -674,11 +674,11 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
         now: () => new Date(roundStartMs + 60_100),
       },
     );
-    expect(fin1).toMatchObject({ status: 'COMPLETED', winner: 'u-2' });
+    expect(fin1).toMatchObject({ status: 'COMPLETED', round: 1, winner: 'u-2', broadcastRetried: false });
     expect(deliveredByConn.get('conn-u2-b')?.some((m) => (m as { type: string }).type === 'results')).toBe(true);
 
     const fin2 = await finalizePartyRound(
-      { gameSessionId: timerInput!.gameSessionId, endsAt: timerInput!.endsAt },
+      { gameSessionId: timerInput!.gameSessionId, round: timerInput!.round, endsAt: timerInput!.endsAt },
       {
         ddb: stateDb.ddb,
         stateTableName: 'PartyState',
@@ -688,7 +688,7 @@ describe('Mocked end-to-end live party integration (mocked AWS SDK)', () => {
         now: () => new Date(roundStartMs + 60_500),
       },
     );
-    expect(fin2).toMatchObject({ status: 'ALREADY_COMPLETED', winner: 'u-2' });
+    expect(fin2).toMatchObject({ status: 'ALREADY_COMPLETED', round: 1, winner: 'u-2', broadcastRetried: false });
 
     // 6. GET /leaderboard returns persisted ranked standings.
     const lbRes = (await handleGetLeaderboard(
