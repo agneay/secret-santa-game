@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,6 +8,7 @@ using SecretSanta.Api;
 using SecretSanta.Auth;
 using SecretSanta.Features.Reveal;
 using SecretSanta.Net.GraphQL;
+using SecretSanta.Ui;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -22,6 +24,8 @@ namespace SecretSanta.Features.Lobby
     {
         public const string SceneName = "Lobby";
         public const int MaxWishlistItems = 20;
+        /// <summary>Seconds between quiet background refreshes, a safety net for the live subscription.</summary>
+        public const float AutoRefreshSeconds = 12f;
 
         [Header("Top bar")]
         public Text userText;
@@ -34,6 +38,7 @@ namespace SecretSanta.Features.Lobby
         public Button groupButtonTemplate;
         public Text noGroupsText;
         public Button refreshButton;
+        public InputField groupSearchInput;
         public InputField createNameInput;
         public InputField createBudgetInput;
         public InputField createCurrencyInput;
@@ -74,7 +79,12 @@ namespace SecretSanta.Features.Lobby
         readonly List<Group> _groups = new List<Group>();
         readonly List<Button> _groupButtons = new List<Button>();
         Group _selected;
-        IDisposable _subscription;
+        readonly Dictionary<string, IDisposable> _subscriptions = new Dictionary<string, IDisposable>();
+        readonly Dictionary<string, HashSet<string>> _seenMembers = new Dictionary<string, HashSet<string>>();
+        readonly List<GameObject> _memberChips = new List<GameObject>();
+        string _noGroupsDefault;
+        bool _refreshing;
+        Coroutine _copyFlash;
         List<string> _savedItems = new List<string>();
         int _busy;
 
@@ -93,6 +103,12 @@ namespace SecretSanta.Features.Lobby
             userText.text = $"{AuthSession.Email}";
             modeText.text = _api.IsMock ? "Mock backend (fill in AwsConfigLocal to use AppSync)" : "AppSync";
             groupButtonTemplate.gameObject.SetActive(false);
+            _noGroupsDefault = noGroupsText.text;
+            if (groupSearchInput != null) groupSearchInput.onValueChanged.AddListener(_ => OnSearchChanged());
+            if (copyIdButton.GetComponent<CopyOnPress>() == null)
+                copyIdButton.gameObject.AddComponent<CopyOnPress>().getText = () => _selected?.id;
+            if (FindAnyObjectByType<GiftCursor>() == null) gameObject.AddComponent<GiftCursor>();
+            if (FindAnyObjectByType<ShootingStars>() == null) gameObject.AddComponent<ShootingStars>();
             if (string.IsNullOrEmpty(createCurrencyInput.text)) createCurrencyInput.text = "INR";
 
             signOutButton.onClick.AddListener(OnSignOut);
@@ -110,12 +126,12 @@ namespace SecretSanta.Features.Lobby
             ShowGroup(null);
             SetStatus("", false);
             _ = LoadGroups();
+            StartCoroutine(AutoRefresh());
         }
 
         void OnDestroy()
         {
-            _subscription?.Dispose();
-            _subscription = null;
+            DisposeSubscriptions();
             if (_api != null) _api.LiveChanged -= OnLiveChanged;
             AuthSession.Changed -= OnAuthChanged;
         }
@@ -202,7 +218,8 @@ namespace SecretSanta.Features.Lobby
                 _groupButtons.Add(button);
             }
             RefreshGroupButtonLabels();
-            noGroupsText.gameObject.SetActive(_groups.Count == 0);
+            ApplySearch();
+            EnsureSubscriptions();
         }
 
         void RefreshGroupButtonLabels()
@@ -211,11 +228,17 @@ namespace SecretSanta.Features.Lobby
             {
                 var g = _groups[i];
                 var selected = _selected != null && _selected.id == g.id;
-                var label = _groupButtons[i].GetComponentInChildren<Text>();
-                // The built-in font has no emoji, so plain text only
+                var button = _groupButtons[i];
+                var label = button.GetComponentInChildren<Text>();
+                // The fonts have no emoji, so plain text only
                 var count = g.members?.Count ?? 0;
-                label.text = $"{(selected ? "> " : "")}{g.name}  ·  {count} {(count == 1 ? "member" : "members")}  ·  {g.status}";
-                label.fontStyle = selected ? FontStyle.Bold : FontStyle.Normal;
+                label.supportRichText = true;
+                label.text = $"<b>{Plain(g.name)}</b>\n<size=19>{count} {(count == 1 ? "member" : "members")}  ·  {StatusWord(g.status)}</size>";
+                label.fontStyle = FontStyle.Normal;
+                var skin = button.GetComponent<ButtonSkin>();
+                if (skin != null) skin.SetLook(selected ? ButtonLook.Ice : ButtonLook.Glass);
+                var le = button.GetComponent<LayoutElement>();
+                if (le != null) le.preferredHeight = Mathf.Max(le.preferredHeight, 84f);
             }
         }
 
@@ -229,15 +252,11 @@ namespace SecretSanta.Features.Lobby
             RefreshGroupButtonLabels();
             if (!changed) return;
 
-            _subscription?.Dispose();
-            _subscription = null;
             _savedItems = new List<string>();
             wishlistInput.text = "";
             giftIdeasText.text = "";
 
             if (group == null) return;
-            _subscription = _api.SubscribeToGroup(group.id, OnGroupUpdated,
-                error => SetStatus("Live updates: " + error, true));
             _ = LoadWishlist(group.id);
         }
 
@@ -247,7 +266,12 @@ namespace SecretSanta.Features.Lobby
             var before = _groups.Find(g => g.id == updated.id);
             Upsert(updated);
 
-            if (_selected == null || _selected.id != updated.id) return;
+            if (_selected == null || _selected.id != updated.id)
+            {
+                var elsewhere = Describe(before, updated);
+                if (elsewhere != null) SetStatus($"{updated.name}: {elsewhere}", false);
+                return;
+            }
             _selected = updated;
             ShowGroup(updated);
             RefreshGroupButtonLabels();
@@ -259,10 +283,12 @@ namespace SecretSanta.Features.Lobby
         static string Describe(Group before, Group after)
         {
             if (before == null) return null;
-            var oldIds = new HashSet<string>(before.members.Select(m => m.userId));
-            var newIds = new HashSet<string>(after.members.Select(m => m.userId));
-            var joined = after.members.Where(m => !oldIds.Contains(m.userId)).Select(m => m.displayName).ToList();
-            var left = before.members.Where(m => !newIds.Contains(m.userId)).Select(m => m.displayName).ToList();
+            var beforeMembers = before.members ?? new List<Member>();
+            var afterMembers = after.members ?? new List<Member>();
+            var oldIds = new HashSet<string>(beforeMembers.Select(m => m.userId));
+            var newIds = new HashSet<string>(afterMembers.Select(m => m.userId));
+            var joined = afterMembers.Where(m => !oldIds.Contains(m.userId)).Select(m => m.displayName).ToList();
+            var left = beforeMembers.Where(m => !newIds.Contains(m.userId)).Select(m => m.displayName).ToList();
 
             var parts = new List<string>();
             if (joined.Count > 0) parts.Add(string.Join(", ", joined) + " joined");
@@ -286,16 +312,7 @@ namespace SecretSanta.Features.Lobby
             var reveal = string.IsNullOrEmpty(group.revealAt) ? "" : $"  ·  Reveal: {FormatDate(group.revealAt)}";
             groupInfoText.text = $"Budget {group.budget} {group.currency}  ·  {group.status}  ·  {role}{reveal}";
 
-            var lines = group.members.Select(m =>
-            {
-                var tags = new List<string>();
-                if (m.userId == me) tags.Add("you");
-                if (m.userId == group.organiserId) tags.Add("organiser");
-                var city = string.IsNullOrEmpty(m.city) ? "" : $" ({m.city})";
-                var tag = tags.Count > 0 ? $"  [{string.Join(", ", tags)}]" : "";
-                return $"• {m.displayName}{city}{tag}";
-            });
-            membersText.text = $"Members ({group.members.Count})\n" + string.Join("\n", lines);
+            RebuildMemberChips(group, true);
 
             var canEditWishlist = group.status != GroupStatus.REVEALED;
             wishlistInput.interactable = canEditWishlist;
@@ -367,7 +384,7 @@ namespace SecretSanta.Features.Lobby
             if (_selected == null || _selected.status != GroupStatus.REVEALED) return;
             GameContext.SelectedGroup = _selected;
             if (Application.CanStreamedLevelBeLoaded(RevealScreen.SceneName))
-                SceneManager.LoadScene(RevealScreen.SceneName);
+                SnowSwirl.LoadScene(RevealScreen.SceneName);
             else
                 SetStatus("Reveal scene isn't in Build Settings. Run Secret Santa > Rebuild All Scenes.", true);
         }
@@ -460,16 +477,196 @@ namespace SecretSanta.Features.Lobby
         void OnCopyId()
         {
             if (_selected == null) return;
-            GUIUtility.systemCopyBuffer = _selected.id;
-            SetStatus($"Copied {_selected.id}. Send it to your friends.", false);
+            WebClipboard.Copy(_selected.id); // WebGL: CopyOnPress already armed the browser copy
+            SetStatus($"Copied the invite ID for \"{_selected.name}\". Send it to your friends.", false);
+            if (_copyFlash != null) StopCoroutine(_copyFlash);
+            _copyFlash = StartCoroutine(FlashCopied());
+        }
+
+        IEnumerator FlashCopied()
+        {
+            var label = copyIdButton.GetComponentInChildren<Text>();
+            var skin = copyIdButton.GetComponent<ButtonSkin>();
+            if (label != null) label.text = "Copied!";
+            if (skin != null) skin.SetLook(ButtonLook.Pine);
+            yield return new WaitForSecondsRealtime(1.6f);
+            if (label != null) label.text = "Copy";
+            if (skin != null) skin.SetLook(ButtonLook.Ice);
+            _copyFlash = null;
         }
 
         void OnSignOut()
         {
-            _subscription?.Dispose();
-            _subscription = null;
+            DisposeSubscriptions();
             Services.Auth.SignOut();
         }
+
+        // ---------- members ----------
+
+        void RebuildMemberChips(Group group, bool animate)
+        {
+            foreach (var chip in _memberChips)
+                if (chip != null) Destroy(chip);
+            _memberChips.Clear();
+
+            var members = group.members ?? new List<Member>();
+            membersText.text = $"{members.Count} {(members.Count == 1 ? "member" : "members")}";
+            var parent = membersText.transform.parent;
+            var me = AuthSession.UserId;
+            var query = SearchQuery();
+            var firstLook = !_seenMembers.TryGetValue(group.id, out var seen);
+            if (firstLook) seen = _seenMembers[group.id] = new HashSet<string>();
+
+            for (var i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                var tags = new List<(string, Color)>();
+                if (m.userId == me) tags.Add(("you", MemberChips.YouTag));
+                if (m.userId == group.organiserId) tags.Add(("organiser", MemberChips.OrganiserTag));
+                var city = string.IsNullOrEmpty(m.city) ? "" : $"  ·  {m.city}";
+                var highlight = query.Length > 0 && (m.displayName ?? "").ToLowerInvariant().Contains(query);
+                var chip = MemberChips.Create(parent, m.displayName ?? "?", city, tags.ToArray(), highlight);
+                _memberChips.Add(chip);
+
+                var isNew = !firstLook && !seen.Contains(m.userId);
+                if (animate && (firstLook || isNew))
+                {
+                    var pop = chip.AddComponent<PopIn>();
+                    pop.delay = isNew ? 0f : i * 0.06f;
+                    pop.sparkle = isNew;
+                }
+                seen.Add(m.userId);
+            }
+        }
+
+        // ---------- search ----------
+
+        string SearchQuery() => groupSearchInput == null ? "" : groupSearchInput.text.Trim().ToLowerInvariant();
+
+        void OnSearchChanged()
+        {
+            ApplySearch();
+            if (_selected != null) RebuildMemberChips(_selected, false);
+        }
+
+        void ApplySearch()
+        {
+            var query = SearchQuery();
+            var visible = 0;
+            for (var i = 0; i < _groupButtons.Count && i < _groups.Count; i++)
+            {
+                var g = _groups[i];
+                var match = query.Length == 0
+                            || (g.name ?? "").ToLowerInvariant().Contains(query)
+                            || (g.id ?? "").ToLowerInvariant().StartsWith(query)
+                            || (g.members != null && g.members.Any(m => (m.displayName ?? "").ToLowerInvariant().Contains(query)));
+                _groupButtons[i].gameObject.SetActive(match);
+                if (match) visible++;
+            }
+
+            if (_groups.Count == 0)
+            {
+                noGroupsText.text = _noGroupsDefault;
+                noGroupsText.gameObject.SetActive(true);
+            }
+            else if (visible == 0)
+            {
+                noGroupsText.text = $"No groups or members match \"{groupSearchInput.text.Trim()}\".";
+                noGroupsText.gameObject.SetActive(true);
+            }
+            else noGroupsText.gameObject.SetActive(false);
+        }
+
+        // ---------- live updates ----------
+
+        void EnsureSubscriptions()
+        {
+            if (_api == null) return;
+            var ids = new HashSet<string>(_groups.Select(g => g.id));
+            foreach (var id in _subscriptions.Keys.Where(k => !ids.Contains(k)).ToList())
+            {
+                _subscriptions[id]?.Dispose();
+                _subscriptions.Remove(id);
+            }
+            foreach (var id in ids)
+            {
+                if (_subscriptions.ContainsKey(id)) continue;
+                _subscriptions[id] = _api.SubscribeToGroup(id, OnGroupUpdated,
+                    error => Debug.LogWarning($"[Lobby] Live updates for {id}: {error}"));
+            }
+        }
+
+        void DisposeSubscriptions()
+        {
+            foreach (var sub in _subscriptions.Values) sub?.Dispose();
+            _subscriptions.Clear();
+        }
+
+        /// <summary>Quietly re-reads the groups now and then, so joins show up even if a live message is missed.</summary>
+        IEnumerator AutoRefresh()
+        {
+            var wait = new WaitForSecondsRealtime(AutoRefreshSeconds);
+            while (true)
+            {
+                yield return wait;
+                if (_busy == 0) _ = SilentRefresh();
+            }
+        }
+
+        void OnApplicationFocus(bool focus)
+        {
+            if (focus && _api != null && _busy == 0) _ = SilentRefresh();
+        }
+
+        async Task SilentRefresh()
+        {
+            if (_refreshing) return;
+            _refreshing = true;
+            try
+            {
+                var latest = await _api.MyGroupsAsync();
+                if (this == null) return;
+                foreach (var g in latest)
+                {
+                    var old = _groups.Find(x => x.id == g.id);
+                    if (old == null || Changed(old, g)) OnGroupUpdated(g);
+                }
+                var ids = new HashSet<string>(latest.Select(g => g.id));
+                if (_groups.RemoveAll(g => !ids.Contains(g.id)) > 0)
+                {
+                    RebuildGroupList();
+                    if (_selected != null && !ids.Contains(_selected.id)) Select(_groups.FirstOrDefault());
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Lobby] Background refresh failed: " + e.Message);
+            }
+            finally
+            {
+                _refreshing = false;
+            }
+        }
+
+        static bool Changed(Group a, Group b)
+        {
+            if (a.status != b.status || a.name != b.name || a.revealAt != b.revealAt) return true;
+            var am = a.members ?? new List<Member>();
+            var bm = b.members ?? new List<Member>();
+            if (am.Count != bm.Count) return true;
+            var ids = new HashSet<string>(am.Select(m => m.userId));
+            return bm.Any(m => !ids.Contains(m.userId));
+        }
+
+        static string Plain(string text) => (text ?? "").Replace("<", "‹").Replace(">", "›");
+
+        static string StatusWord(GroupStatus status) => status switch
+        {
+            GroupStatus.OPEN => "open",
+            GroupStatus.DRAWN => "names drawn",
+            GroupStatus.REVEALED => "revealed!",
+            _ => status.ToString().ToLowerInvariant()
+        };
 
         void OnAuthChanged()
         {

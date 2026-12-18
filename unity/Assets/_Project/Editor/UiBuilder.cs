@@ -93,6 +93,8 @@ namespace SecretSanta.EditorTools
             canvas.AddComponent<WinterSky>();
             canvas.AddComponent<SnowfallUi>();
             canvas.AddComponent<CursorSnowTrail>();
+            canvas.AddComponent<ShootingStars>();
+            canvas.AddComponent<GiftCursor>();
             canvas.AddComponent<GramophonePlayer>();
             return (scene, canvas);
         }
@@ -200,7 +202,26 @@ namespace SecretSanta.EditorTools
             var layout = go.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(padding, padding, padding, padding);
             ConfigureLayout(layout, spacing);
+            AddSnowCap(go.transform);
             return go;
+        }
+
+        /// <summary>A drift of snow (with icicles) sitting on the top edge of a panel.</summary>
+        public static SnowCap AddSnowCap(Transform panel)
+        {
+            var cap = new GameObject("SnowCap", typeof(RectTransform), typeof(CanvasRenderer), typeof(LayoutElement));
+            cap.transform.SetParent(panel, false);
+            cap.GetComponent<LayoutElement>().ignoreLayout = true;
+            var snow = cap.AddComponent<SnowCap>();
+            var rt = (RectTransform)cap.transform;
+            rt.anchorMin = new Vector2(0, 1);
+            rt.anchorMax = new Vector2(1, 1);
+            rt.pivot = new Vector2(0.5f, 0);
+            rt.offsetMin = new Vector2(-10, 0);
+            rt.offsetMax = new Vector2(10, 0);
+            rt.sizeDelta = new Vector2(20, snow.tuck + snow.maxHeight + 4);
+            rt.anchoredPosition = new Vector2(0, -snow.tuck);
+            return snow;
         }
 
         /// <summary>
@@ -218,18 +239,7 @@ namespace SecretSanta.EditorTools
             layout.padding = new RectOffset(padding, padding, padding + 6, padding);
             ConfigureLayout(layout, spacing);
 
-            var cap = new GameObject("SnowCap", typeof(RectTransform), typeof(CanvasRenderer), typeof(LayoutElement));
-            cap.transform.SetParent(go.transform, false);
-            cap.GetComponent<LayoutElement>().ignoreLayout = true;
-            var snow = cap.AddComponent<SnowCap>();
-            var rt = (RectTransform)cap.transform;
-            rt.anchorMin = new Vector2(0, 1);
-            rt.anchorMax = new Vector2(1, 1);
-            rt.pivot = new Vector2(0.5f, 0);
-            rt.offsetMin = new Vector2(-10, 0);
-            rt.offsetMax = new Vector2(10, 0);
-            rt.sizeDelta = new Vector2(20, snow.tuck + snow.maxHeight + 4);
-            rt.anchoredPosition = new Vector2(0, -snow.tuck);
+            AddSnowCap(go.transform);
             return go;
         }
 

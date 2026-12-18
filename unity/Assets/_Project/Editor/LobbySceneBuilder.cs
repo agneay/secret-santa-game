@@ -52,7 +52,7 @@ namespace SecretSanta.EditorTools
             if (sky != null) sky.garland = false; // the top bar sits where the lights would hang
             var screen = canvasGo.AddComponent<LobbyScreen>();
 
-            BuildTopBar(screen, canvas);
+            var topBar = BuildTopBar(screen, canvas);
 
             // ---------- body: scrolls when the cards don't fit ----------
             var body = new GameObject("Body", typeof(RectTransform), typeof(Image), typeof(ScrollRect));
@@ -74,7 +74,7 @@ namespace SecretSanta.EditorTools
             var columns = content.AddComponent<AdaptiveLayoutGroup>();
             columns.stackBelowWidth = 1450f;
             ConfigureLayout(columns, 24);
-            columns.padding = new RectOffset(24, 24, 4, 24);
+            columns.padding = new RectOffset(24, 24, 44, 24); // room for the snow drifts on the cards
             columns.childForceExpandWidth = false;
             columns.childForceExpandHeight = true;
             content.AddComponent<FillViewport>().viewport = (RectTransform)viewport.transform;
@@ -111,10 +111,12 @@ namespace SecretSanta.EditorTools
             status.verticalOverflow = VerticalWrapMode.Truncate;
             screen.statusText = status;
 
+            topBar.transform.SetAsLastSibling(); // its fairy lights hang over the cards
+
             SaveScene(scene, ScenePath, 1);
         }
 
-        static void BuildTopBar(LobbyScreen screen, Transform canvas)
+        static GameObject BuildTopBar(LobbyScreen screen, Transform canvas)
         {
             var top = new GameObject("TopBar", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup));
             top.transform.SetParent(canvas, false);
@@ -159,6 +161,9 @@ namespace SecretSanta.EditorTools
             screen.liveText = Chip("Live", top.transform, "", 22);
             screen.signOutButton = Btn("SignOut", top.transform, "Sign out", 190, ButtonLook.Glass);
             Layout(screen.signOutButton.gameObject, preferredHeight: 64);
+
+            top.AddComponent<FairyLights>();
+            return top;
         }
 
         static void BuildGroupsCard(LobbyScreen screen, Transform parent)
@@ -174,6 +179,9 @@ namespace SecretSanta.EditorTools
             screen.refreshButton = Btn("Refresh", header.transform, "Refresh", 170, ButtonLook.Glass);
             Layout(screen.refreshButton.gameObject, preferredHeight: 60);
 
+            screen.groupSearchInput = Input("GroupSearch", card.transform, "Search groups or members…");
+            Layout(screen.groupSearchInput.gameObject, preferredHeight: 60);
+
             var (list, content) = ScrollList("GroupList", card.transform);
             Layout(list, flexibleHeight: 1, minHeight: 220);
             screen.groupListContent = content;
@@ -186,7 +194,7 @@ namespace SecretSanta.EditorTools
             skin.shine = false;
             skin.radius = 18f;
             template.GetComponentInChildren<Text>().alignment = TextAnchor.MiddleLeft;
-            Layout(template.gameObject, preferredHeight: 68);
+            Layout(template.gameObject, preferredHeight: 86);
             screen.groupButtonTemplate = template;
 
             Heading("CreateHeading", card.transform, "Create a group", 28);
@@ -267,7 +275,8 @@ namespace SecretSanta.EditorTools
             Heading("MembersHeading", members.transform, "Members", 28);
             var (membersScroll, membersContent) = ScrollList("Members", members.transform);
             Layout(membersScroll, flexibleHeight: 1, minHeight: 200);
-            screen.membersText = Label("MembersText", membersContent, "", 26, FontStyle.Normal, TextAnchor.UpperLeft);
+            screen.membersText = Label("MembersText", membersContent, "", 20, FontStyle.Italic, TextAnchor.MiddleLeft);
+            screen.membersText.color = MutedText;
 
             // Wishlist and gift ideas
             var wish = Group("Wishlist", columns.transform, false, 12);

@@ -63,7 +63,7 @@ namespace SecretSanta.Features.Reveal
             revealButton.onClick.AddListener(OnUnwrap);
             replayVoiceButton.onClick.AddListener(PlayVoiceClip);
             joinPartyButton.onClick.AddListener(OnJoinParty);
-            backToLobbyButton.onClick.AddListener(() => SceneManager.LoadScene(LobbyScreen.SceneName));
+            backToLobbyButton.onClick.AddListener(() => SnowSwirl.LoadScene(LobbyScreen.SceneName));
 
             replayVoiceButton.gameObject.SetActive(false);
             joinPartyButton.interactable = true;
@@ -99,8 +99,14 @@ namespace SecretSanta.Features.Reveal
                     statusText.text = "Ready for the live unwrap party!";
                 };
 
-                if (iceBurst != null) iceBurst.Play(showMatch);
-                else showMatch();
+                // the snowflake swirl: spins in, grows to fill the screen, the match appears behind it
+                SnowSwirl.Play(showMatch, () =>
+                {
+                    if (receiverNameText == null) return;
+                    var pop = receiverNameText.gameObject.AddComponent<PopIn>();
+                    pop.duration = 0.6f;
+                    pop.sparkle = true;
+                });
 
                 if (_voice != null && !string.IsNullOrEmpty(_voice.url))
                 {
@@ -146,7 +152,7 @@ namespace SecretSanta.Features.Reveal
         void OnJoinParty()
         {
             if (Application.CanStreamedLevelBeLoaded(PartyScreen.SceneName))
-                SceneManager.LoadScene(PartyScreen.SceneName);
+                SnowSwirl.LoadScene(PartyScreen.SceneName);
             else
                 statusText.text = "Party scene isn't in Build Settings. Run Secret Santa > Rebuild All Scenes.";
         }

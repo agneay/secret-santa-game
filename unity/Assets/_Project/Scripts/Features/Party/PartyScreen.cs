@@ -6,6 +6,7 @@ using SecretSanta.Api;
 using SecretSanta.Auth;
 using SecretSanta.Features.Lobby;
 using UnityEngine;
+using SecretSanta.Ui;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -55,7 +56,7 @@ namespace SecretSanta.Features.Party
 
             startRoundButton.onClick.AddListener(OnStartRound);
             tapGiftButton.onClick.AddListener(OnTapGift);
-            backToLobbyButton.onClick.AddListener(() => SceneManager.LoadScene(LobbyScreen.SceneName));
+            backToLobbyButton.onClick.AddListener(() => SnowSwirl.LoadScene(LobbyScreen.SceneName));
             startRoundButton.interactable = false;
             tapGiftButton.interactable = false;
 
