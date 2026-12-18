@@ -32,7 +32,7 @@ unity: wire lobby to onGroupUpdated subscription
 
 ## Unity specifics
 
-- Agree on one Unity Editor version (LTS) on day 1 and record it in `unity/README.md`.
+- The team uses Unity 6.7 LTS (recorded in `unity/README.md`). Everyone installs the same patch release.
 - Set up Git LFS for large binary assets (`*.psd`, `*.fbx`, `*.wav`, `*.png` over 1 MB)
   before the first asset commit.
 - Use the Force Text serialization mode and visible meta files, so scenes and prefabs merge cleanly.
