@@ -111,6 +111,112 @@ async function recordBroadcastDelivered(
   }
 }
 
+async function upsertCumulativeLeaderboardEntry(params: {
+  ddb: DynamoDBDocumentClient;
+  leaderboardTableName: string;
+  groupId: string;
+  partyId: string;
+  round: number;
+  entry: LeaderboardEntry;
+  nowIso: string;
+}): Promise<void> {
+  const { ddb, leaderboardTableName, groupId, partyId, round, entry, nowIso } = params;
+  const roundKey = `${partyId}#r${round}`;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const existingRes = await ddb.send(
+      new GetCommand({
+        TableName: leaderboardTableName,
+        Key: { groupId, userId: entry.userId },
+        ConsistentRead: true,
+      }),
+    );
+    const existing = existingRes.Item as LeaderboardEntryItem | undefined;
+    const appliedKeys = Array.isArray(existing?.appliedRoundKeys)
+      ? existing.appliedRoundKeys.filter((k): k is string => typeof k === 'string')
+      : [];
+
+    if (appliedKeys.includes(roundKey) || existing?.lastRoundKey === roundKey) {
+      return;
+    }
+
+    const prevScore =
+      typeof existing?.score === 'number' && Number.isFinite(existing.score) ? Math.floor(existing.score) : 0;
+    const nextScore = prevScore + entry.score;
+    const prevBadges = Array.isArray(existing?.badges)
+      ? existing.badges.filter((b): b is string => typeof b === 'string')
+      : [];
+    const mergedBadges = [...new Set([...prevBadges, ...entry.badges])].sort();
+    const prevRoundsPlayed =
+      typeof existing?.roundsPlayed === 'number' && Number.isFinite(existing.roundsPlayed)
+        ? existing.roundsPlayed
+        : existing
+          ? 1
+          : 0;
+    const nextAppliedKeys = [...appliedKeys, roundKey];
+
+    try {
+      if (!existing) {
+        const lbItem: LeaderboardEntryItem = {
+          groupId,
+          userId: entry.userId,
+          score: nextScore,
+          badges: mergedBadges,
+          partyId,
+          roundsPlayed: 1,
+          lastRoundScore: entry.score,
+          lastRoundKey: roundKey,
+          appliedRoundKeys: nextAppliedKeys,
+          updatedAt: nowIso,
+        };
+        await ddb.send(
+          new PutCommand({
+            TableName: leaderboardTableName,
+            Item: lbItem,
+            ConditionExpression: 'attribute_not_exists(groupId)',
+          }),
+        );
+      } else {
+        const hasScore = typeof existing.score === 'number';
+        const hasLastRoundKey = typeof existing.lastRoundKey === 'string';
+        const scoreCond = hasScore ? 'score = :expectedScore' : 'attribute_not_exists(score)';
+        const roundCond = hasLastRoundKey ? 'lastRoundKey = :expectedLastRoundKey' : 'attribute_not_exists(lastRoundKey)';
+
+        await ddb.send(
+          new UpdateCommand({
+            TableName: leaderboardTableName,
+            Key: { groupId, userId: entry.userId },
+            UpdateExpression:
+              'SET partyId = :partyId, score = :nextScore, badges = :badges, ' +
+              'roundsPlayed = :roundsPlayed, lastRoundScore = :roundScore, ' +
+              'lastRoundKey = :roundKey, appliedRoundKeys = :appliedRoundKeys, updatedAt = :nowIso',
+            ConditionExpression: `attribute_exists(groupId) AND ${scoreCond} AND ${roundCond}`,
+            ExpressionAttributeValues: {
+              ':partyId': partyId,
+              ':nextScore': nextScore,
+              ':badges': mergedBadges,
+              ':roundsPlayed': prevRoundsPlayed + 1,
+              ':roundScore': entry.score,
+              ':roundKey': roundKey,
+              ':appliedRoundKeys': nextAppliedKeys,
+              ':nowIso': nowIso,
+              ...(hasScore ? { ':expectedScore': existing.score } : {}),
+              ...(hasLastRoundKey ? { ':expectedLastRoundKey': existing.lastRoundKey } : {}),
+            },
+          }),
+        );
+      }
+      return;
+    } catch (err) {
+      if ((err as { name?: string }).name !== 'ConditionalCheckFailedException') {
+        throw err;
+      }
+    }
+  }
+
+  throw new Error(`Leaderboard optimistic update conflict for group=${groupId} user=${entry.userId} roundKey=${roundKey}`);
+}
+
 export async function recordFinalizeFailure(event: FinalizeEvent, deps: FinalizeDeps): Promise<FinalizeOutput> {
   const partyId = validateId(event.partyId ?? event.gameSessionId, 'partyId');
   const round = parseRoundNumber(event.round);
@@ -343,22 +449,17 @@ export async function finalizePartyRound(event: FinalizeEvent, deps: FinalizeDep
   const ranked = calculatePartyResults(players, deps.badgeConfig ?? DEFAULT_BADGE_CONFIG);
 
   if (!alreadyCompletedBeforeCall) {
-    // Idempotently persist leaderboard entries and player badges.
+    // Idempotently accumulate group leaderboard entries (preserving prior rounds) and update player badges.
     for (const entry of ranked.entries) {
-      const lbItem: LeaderboardEntryItem = {
+      await upsertCumulativeLeaderboardEntry({
+        ddb: deps.ddb,
+        leaderboardTableName: deps.leaderboardTableName,
         groupId: meta.groupId,
-        userId: entry.userId,
-        score: entry.score,
-        badges: entry.badges,
         partyId,
-        updatedAt: nowIso,
-      };
-      await deps.ddb.send(
-        new PutCommand({
-          TableName: deps.leaderboardTableName,
-          Item: lbItem,
-        }),
-      );
+        round,
+        entry,
+        nowIso,
+      });
       await deps.ddb.send(
         new UpdateCommand({
           TableName: deps.stateTableName,
