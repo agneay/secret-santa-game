@@ -95,8 +95,11 @@ party/
 
 ## 5. Game State Machine, Scoring & Badges
 
-- **Lifecycle States:** `LOBBY` → `RUNNING` (sets `startsAt = now + 5s`, `endsAt = startsAt + 60s`, launches Step Functions Standard `Wait` on `endsAt`) → `FINALIZING` (conditional lock) → `COMPLETED` (writes Leaderboard, broadcasts `results`). Sending `start` from `COMPLETED` resets round scores/seq/timestamps atomically, increments `round`, and launches another round.
-- **Tap Scoring:** Positive integer `n` (`1..1000`), capped server-side via `min(n, 6, ceil(elapsedSec * 24))` (min `1`) so mobile/Wi-Fi jitter is accepted cleanly under a 24 taps/sec ceiling, with atomic DynamoDB `ADD score :taps` and strict monotonic `seq > lastSeq`. Progress broadcasts throttle to `<= 1` per `250 ms`.
+- **Lifecycle States:** `LOBBY` → `RUNNING` (sets `startsAt = now + 5s`, `endsAt = startsAt + 60s`, launches Step Functions Standard `Wait` on `endsAt`) → `FINALIZING` (conditional lock tied to `#round` & `endsAt`) → `COMPLETED` (writes Leaderboard, commits completion, then broadcasts `results` and records `resultsBroadcastAt`). Sending `start` from `COMPLETED` resets round scores/seq/timestamps/delivery markers atomically, increments `round`, and launches another round.
+- **Stale-Timer Protection (H-1):** Step Functions passes immutable `{ gameSessionId, partyId, groupId, round, endsAt }` using deterministic name `<partyId>-r<round>-<startsAtMs>`. `finalizePartyRound` validates positive integer `round` + ISO `endsAt`, verifies `meta.round === event.round && meta.endsAt === event.endsAt`, and embeds both in DynamoDB `ConditionExpression`s; stale executions return `SKIPPED_STALE_ROUND` with zero side effects (including after rollback from ambiguous `StartExecution` timeouts).
+- **`FINALIZING` Recovery (M-1):** `RoundTimer` retries `FinalizeRound` 3 times (`2s`, `4s`, `8s`) while safely resuming `FINALIZING` via idempotent `Leaderboard` `PutCommand`s. If retries exhaust, Step Functions transitions via `Catch` (`States.ALL`) to `RecordFinalizeFailure` -> `FinalizationFailed` (`Fail`), storing `finalizeError` & `finalizeFailedAt` on `META` without marking incomplete work `COMPLETED`. Operators/automation can safely re-run finalization by invoking `FinalizeFn` (or starting recovery) with `{ "partyId": "<id>", "round": <round>, "endsAt": "<endsAt>" }`; stale recovery calls targeting older rounds are rejected cleanly.
+- **Results Broadcast Retry (M-2):** Score/leaderboard finalization (`COMPLETED`) is decoupled from WebSocket push completion (`resultsBroadcastAt`). If `@connections` fails partially (`failed > 0`), `resultsBroadcastAt` stays unset and `FinalizeFn` throws `BroadcastIncompleteError` so Step Functions retries **only** the `results` broadcast without rewriting `Leaderboard` or badges; reconnecting clients calling `sync` also receive `results` directly once `COMPLETED` is committed. Delivery is retryable at-least-once (idempotent per `round` on Unity), not exactly-once.
+- **Tap Scoring:** Positive integer `n` (`1..1000`), capped server-side via `min(n, 6, ceil(elapsedSec * 24))` (min `1`, bounded concurrently with optimistic `lastTapAtMs` retry / `409 TAP_CONFLICT`) and strict monotonic `seq > lastSeq`. Progress broadcasts throttle to `<= 1` per `250 ms`.
 - **Proposed Badge Rules *(Pending Team Approval)*:**
   - `fast-unwrapper`: top scorer(s) with `score > 0`
   - `speed-demon`: `score >= 600`
@@ -109,7 +112,7 @@ party/
 | Item | `PK` | `SK` | Key Attributes |
 | --- | --- | --- | --- |
 | Group → Party | `GROUP#<groupId>` | `PARTY` | `groupId`, `partyId`, `expiresAt` |
-| Party metadata | `PARTY#<partyId>` | `META` | `groupId`, `status`, `round`, `startsAt`, `endsAt`, `startsAtEpochMs`, `endsAtEpochMs`, `lastBroadcastAtMs`, `timerExecutionArn`, `winnerId`, `finalizedAt`, `expiresAt` |
+| Party metadata | `PARTY#<partyId>` | `META` | `groupId`, `status`, `round`, `startsAt`, `endsAt`, `startsAtEpochMs`, `endsAtEpochMs`, `lastBroadcastAtMs`, `timerExecutionArn`, `winnerId`, `finalizedAt`, `resultsBroadcastAt`, `resultsBroadcastSummary`, `finalizeAttempts`, `finalizeError`, `finalizeFailedAt`, `expiresAt` |
 | Player record | `PARTY#<partyId>` | `PLAYER#<userId>` | `groupId`, `userId`, `tokenHash`, `connectionId`, `connectionStatus`, `score`, `lastSeq`, `lastTapAtMs`, `badges`, `expiresAt` |
 | Connection record | `CONN#<connectionId>` | `META` | `connectionId`, `partyId`, `groupId`, `userId`, `connectionStatus`, `expiresAt` |
 
@@ -153,7 +156,8 @@ npx tsx scripts/sigv4-test.ts <CreatePartyUrl> <LeaderboardUrl>
 
 ## 9. Deployment Prerequisites & Known Limitations
 
-1. **Confirm Account C fixed Region** in `docs/integration-contracts.md`.
-2. **Create non-root IAM user/role** and configure AWS Budgets (\$10 / \$25 / \$50) before `cdk bootstrap` / `cdk deploy`.
-3. **Obtain `<ACCOUNT_A_ROLE_ARN>`** from Deeraj (`backend/reveal/`) and resolve Unity's `GET /leaderboard` auth design with Agneay and Chetan. *(Note: PR #11 and PR #10 are now merged into `main`.)*
-4. **Unity integration:** See [docs/unity-integration.md](docs/unity-integration.md) for Chetan's full client contract.
+1. **Record/Confirm Account C Region (`ap-south-1`, pending team PR):** Ensure the separate Account C region configuration PR is merged (or pass `-c region=ap-south-1` during local synth/deploy).
+2. **Non-root IAM identity & AWS Budgets:** Do not deploy using your root account identity (`arn:aws:iam::<ACCOUNT_C_ID>:root`). Create a least-privilege IAM user/role with a non-root CLI profile and configure AWS Budgets alerts (e.g., \$5 / \$10 / \$25 actual & forecasted) before running `cdk bootstrap` or `cdk deploy`.
+3. **Obtain `<ACCOUNT_A_ROLE_ARN>`** from Deeraj (`backend/reveal/`) for `-c callerRoleArns=...` and resolve Unity's `GET /leaderboard` auth design (AppSync proxy vs Cognito IAM) with Agneay and Chetan.
+4. **Live AWS integration tests remaining:** All automated tests currently use local Vitest mocks (`createInMemoryDdb` expression subset simulator + mocked SDK clients) and CDK synthesis assertions; end-to-end live AWS sandbox testing awaits deployment.
+5. **Unity integration:** See [docs/unity-integration.md](docs/unity-integration.md) for Chetan's full client contract.
