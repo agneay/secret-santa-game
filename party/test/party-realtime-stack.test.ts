@@ -36,19 +36,27 @@ let sandboxRealtime: Template;
 let demoData: Template;
 let demoRealtime: Template;
 let unboundedSandboxRealtime: Template;
+let isolatedLeaderboardRealtime: Template;
 const TEST_BOUNDARY_ARN = 'arn:aws:iam::123456789012:policy/SecretSantaPartyRuntimeBoundary';
+const TEST_REVEAL_ROLE_ARN = 'arn:aws:iam::111122223333:role/RevealWorkflowRole';
+const TEST_LEADERBOARD_ROLE_ARN = 'arn:aws:iam::111122223333:role/LeaderboardResolverRole';
 
 beforeAll(() => {
   ({ dataTemplate: sandboxData, realtimeTemplate: sandboxRealtime } = synthStage('sandbox', {
-    callerRoleArns: 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
+    callerRoleArns: TEST_REVEAL_ROLE_ARN,
     permissionsBoundaryArn: TEST_BOUNDARY_ARN,
   }));
   ({ dataTemplate: demoData, realtimeTemplate: demoRealtime } = synthStage('demo', {
-    callerRoleArns: 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
+    callerRoleArns: TEST_REVEAL_ROLE_ARN,
     permissionsBoundaryArn: TEST_BOUNDARY_ARN,
   }));
   ({ realtimeTemplate: unboundedSandboxRealtime } = synthStage('sandbox', {
     allowUnboundedSandbox: 'true',
+  }));
+  ({ realtimeTemplate: isolatedLeaderboardRealtime } = synthStage('sandbox', {
+    callerRoleArns: TEST_REVEAL_ROLE_ARN,
+    leaderboardCallerRoleArns: TEST_LEADERBOARD_ROLE_ARN,
+    permissionsBoundaryArn: TEST_BOUNDARY_ARN,
   }));
 }, 90_000);
 
@@ -134,7 +142,7 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
     // Parameterized Account A caller permission exists without wildcard principals.
     const permissions = Object.values(sandboxRealtime.findResources('AWS::Lambda::Permission'));
     const crossAccountPermissions = permissions.filter(
-      (p) => p.Properties.Principal === 'arn:aws:iam::111122223333:role/RevealWorkflowRole',
+      (p) => p.Properties.Principal === TEST_REVEAL_ROLE_ARN,
     );
     expect(crossAccountPermissions.length).toBe(4); // 2 actions * 2 Function URLs
     expect(
@@ -146,6 +154,28 @@ describe('PartyRealtimeStack Milestone 2 CDK synthesis', () => {
     ).toBe(true);
     expect(crossAccountPermissions.some((p) => p.Properties.Action === 'lambda:InvokeFunction')).toBe(true);
     expect(permissions.some((p) => p.Properties.Principal === '*')).toBe(false);
+
+    // When leaderboardCallerRoleArns is explicitly provided (Option A PR #27), ONLY LeaderboardRoleArn
+    // may invoke LeaderboardFn; RevealWorkflowRole is excluded from LeaderboardFn and vice versa.
+    const isoPermissions = Object.entries(isolatedLeaderboardRealtime.findResources('AWS::Lambda::Permission'));
+    const lbPermsForLbRole = isoPermissions.filter(
+      ([id, p]) => id.includes('LeaderboardFn') && p.Properties.Principal === TEST_LEADERBOARD_ROLE_ARN,
+    );
+    const lbPermsForRevealRole = isoPermissions.filter(
+      ([id, p]) => id.includes('LeaderboardFn') && p.Properties.Principal === TEST_REVEAL_ROLE_ARN,
+    );
+    const partyPermsForLbRole = isoPermissions.filter(
+      ([id, p]) => id.includes('CreatePartyFn') && p.Properties.Principal === TEST_LEADERBOARD_ROLE_ARN,
+    );
+    expect(lbPermsForLbRole).toHaveLength(2);
+    expect(lbPermsForRevealRole).toHaveLength(0);
+    expect(partyPermsForLbRole).toHaveLength(0);
+
+    // Without callerRoleArns/leaderboardCallerRoleArns, zero cross-account Function URL permissions exist.
+    const unboundedPerms = Object.entries(unboundedSandboxRealtime.findResources('AWS::Lambda::Permission')).filter(
+      ([id]) => id.includes('PartyHttpApi'),
+    );
+    expect(unboundedPerms).toHaveLength(0);
   });
 
   it('excludes query strings and tokens from WebSocket access logs', () => {
