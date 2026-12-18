@@ -66,8 +66,11 @@ npx cdk synth --strict       # templates into cdk.out/
 npx cdk bootstrap            # once per account and Region
 npx cdk diff                 # always look before deploying
 npx cdk deploy --all         # sandbox (default stage)
-npx cdk deploy --all -c stage=demo
+npx cdk deploy --all -c stage=demo -c partyBaseUrl=<Party API URL> -c partyAccountId=<account C>
 ```
+
+`--all` includes `SecretSanta-<stage>-Reveal`, Deeraj's reveal-night workflow (`reveal/`). The demo
+stage refuses to synth without `partyBaseUrl`, so real groups never reveal into a mocked party.
 
 Context values (in `cdk.json` or with `-c key=value`):
 
@@ -76,13 +79,17 @@ Context values (in `cdk.json` or with `-c key=value`):
 | `stage` | `sandbox` (default; data deleted on destroy) or `demo` (tables and user pool kept and protected) |
 | `aiBaseUrl` | Deeraj's AI API base URL, a Lambda function URL (`https://<id>.lambda-url.<region>.on.aws`). Requests are signed for the Region in its hostname, since account D is in ap-southeast-2. Empty: `giftIdeas` and `myVoiceLine` return mock answers |
 | `aiAccountId` | Account D's ID, so our Lambdas may call its function URLs |
-| `alarmEmail` | Optional. Alarm emails go here (confirm the subscription email) |
+| `partyBaseUrl` | Prasanna's Party API function URL (account C, ap-south-1). Empty: the reveal workflow uses a mocked `POST /party`, sandbox only |
+| `partyAccountId` | Account C's ID, set together with `partyBaseUrl` |
+| `alarmEmail` | Optional. Alarm emails go here (confirm the subscription email); the reveal workflow's alarm uses the same topic |
 
 ## Hand-over to teammates (stack outputs)
 
 After a deploy, `SecretSanta-<stage>-Api` prints `GraphqlUrl`, `UserPoolId`, `UserPoolClientId`
 and `IdentityPoolId` for Chetan, `GraphqlApiArn` for Deeraj's workflow, and `GiftIdeasRoleArn` /
 `VoiceLineRoleArn` for Deeraj to allow in account D. `-Telemetry` prints the stream name.
+`-Reveal` prints `RevealWorkerRoleArn`, which Deeraj allows on `POST /voice` and Prasanna on
+`POST /party`, and `RevealStateMachineArn`, which you start with `{"groupId":"..."}`.
 
 ## Cost
 

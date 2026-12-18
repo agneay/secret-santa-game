@@ -4,6 +4,7 @@ import { ApiStack } from '../lib/api-stack';
 import { DataStack } from '../lib/data-stack';
 import { readStageConfig } from '../lib/config';
 import { TelemetryStack } from '../lib/telemetry-stack';
+import { RevealStack } from '../reveal/lib/reveal-stack';
 
 const app = new App();
 const config = readStageConfig(app);
@@ -25,12 +26,24 @@ const telemetry = new TelemetryStack(app, `${prefix}-Telemetry`, {
   description: 'Secret Santa: game events through Firehose to S3, queried with Athena',
 });
 
-new ApiStack(app, `${prefix}-Api`, {
+const api = new ApiStack(app, `${prefix}-Api`, {
   env,
   config,
   tables: data.tables,
   eventStream: telemetry.eventStream,
   description: 'Secret Santa: Cognito, AppSync GraphQL API, draw and dropout Lambdas',
+});
+
+// Reveal-night workflow (owner: Deeraj, backend/reveal/). Without -c partyBaseUrl it uses a
+// mocked party, which only the sandbox allows: demo synth fails until the real Party API is set.
+new RevealStack(app, `${prefix}-Reveal`, {
+  env,
+  config,
+  tables: data.tables,
+  graphqlUrl: api.api.graphqlUrl,
+  graphqlApiArn: api.api.arn,
+  alarmTopic: api.alarmTopic,
+  description: 'Secret Santa: reveal-night workflow (Deeraj)',
 });
 
 Tags.of(app).add('project', 'secret-santa');
