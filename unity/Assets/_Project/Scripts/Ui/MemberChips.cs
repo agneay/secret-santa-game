@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -32,8 +33,8 @@ namespace SecretSanta.Ui
             rounded.Apply();
 
             var h = row.GetComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(10, 16, 8, 8);
-            h.spacing = 14f;
+            h.padding = new RectOffset(8, 12, 7, 7);
+            h.spacing = 12f;
             h.childAlignment = TextAnchor.MiddleLeft;
             h.childControlWidth = h.childControlHeight = true;
             h.childForceExpandWidth = h.childForceExpandHeight = false;
@@ -43,49 +44,57 @@ namespace SecretSanta.Ui
             // avatar: the preset picture when there is one, else a coloured circle with initials
             var preset = AvatarCatalog.Find(avatarKey);
             var avatarSprite = preset != null ? AvatarCatalog.LoadSprite(avatarKey) : null;
-            AvatarView.Create(row.transform, 48f, avatarSprite,
+            AvatarView.Create(row.transform, 46f, avatarSprite,
                 preset?.Color ?? ColourFor(displayName), preset?.Code ?? Initial(displayName));
 
-            // name
-            var name = NewText("Name", row.transform, displayName + detail, 22, UiFonts.Bold, UiPalette.Snow,
-                TextAnchor.MiddleLeft);
-            name.horizontalOverflow = HorizontalWrapMode.Overflow;
-            name.resizeTextForBestFit = true;
-            name.resizeTextMinSize = 14;
-            name.resizeTextMaxSize = 22;
-            var nle = name.gameObject.AddComponent<LayoutElement>();
-            nle.flexibleWidth = 1f;
-            nle.minWidth = 80f;
-            nle.minHeight = 30f;
+            // name, with the role underneath ("Organiser · You") instead of pills beside it, so the
+            // row never needs more width than the column has
+            var text = new GameObject("Text", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            text.transform.SetParent(row.transform, false);
+            var tle = text.GetComponent<LayoutElement>();
+            tle.flexibleWidth = 1f;
+            tle.minWidth = 0f;
+            var tv = text.GetComponent<VerticalLayoutGroup>();
+            tv.spacing = 0f;
+            tv.childAlignment = TextAnchor.MiddleLeft;
+            tv.childControlWidth = tv.childControlHeight = true;
+            tv.childForceExpandWidth = true;
+            tv.childForceExpandHeight = false;
 
+            var name = NewText("Name", text.transform, displayName + detail, 22, UiFonts.Bold, UiPalette.Snow,
+                TextAnchor.MiddleLeft);
+            FitOneLine(name, 22, 13);
+
+            var roles = new List<string>();
             if (tags != null)
-                foreach (var (text, colour) in tags)
-                    Tag(row.transform, text, colour);
+                foreach (var (tag, colour) in tags)
+                    roles.Add($"<color=#{ColorUtility.ToHtmlStringRGB(colour)}>{Capitalise(tag)}</color>");
+            if (roles.Count > 0)
+            {
+                var role = NewText("Role", text.transform, string.Join("  ·  ", roles), 16, UiFonts.Bold,
+                    UiPalette.Frost, TextAnchor.MiddleLeft);
+                role.supportRichText = true;
+                FitOneLine(role, 16, 11);
+            }
 
             return row;
         }
 
-        static void Tag(Transform parent, string text, Color colour)
+        /// <summary>One line that shrinks to fit its width (never wraps, never spills into its neighbours).</summary>
+        static void FitOneLine(Text t, int max, int min)
         {
-            var go = new GameObject("Tag " + text, typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup));
-            go.transform.SetParent(parent, false);
-            var image = go.GetComponent<Image>();
-            image.color = new Color(colour.r, colour.g, colour.b, 0.22f);
-            image.raycastTarget = false;
-            var r = go.AddComponent<RoundedImage>();
-            r.radius = 14f;
-            r.Apply();
-            var h = go.GetComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(10, 10, 4, 4);
-            h.childAlignment = TextAnchor.MiddleCenter;
-            h.childControlWidth = h.childControlHeight = true;
-            h.childForceExpandWidth = h.childForceExpandHeight = false;
-            var tagText = NewText("Text", go.transform, text, 15, UiFonts.Bold, colour, TextAnchor.MiddleCenter);
-            tagText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var tle = go.AddComponent<LayoutElement>();
-            tle.flexibleWidth = 0f;
-            tle.minWidth = tagText.preferredWidth + 20f;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Truncate;
+            t.resizeTextForBestFit = true;
+            t.resizeTextMaxSize = max;
+            t.resizeTextMinSize = min;
+            var le = t.gameObject.AddComponent<LayoutElement>();
+            le.minWidth = 0f;
+            le.minHeight = le.preferredHeight = max + 6f;
         }
+
+        static string Capitalise(string s) =>
+            string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
 
         static Text NewText(string name, Transform parent, string text, int size, Font font, Color colour, TextAnchor align)
         {

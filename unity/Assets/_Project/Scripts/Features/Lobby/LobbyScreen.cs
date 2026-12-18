@@ -640,8 +640,8 @@ namespace SecretSanta.Features.Lobby
             {
                 var m = members[i];
                 var tags = new List<(string, Color)>();
-                if (m.userId == me) tags.Add(("you", MemberChips.YouTag));
                 if (m.userId == group.organiserId) tags.Add(("organiser", MemberChips.OrganiserTag));
+                if (m.userId == me) tags.Add(("you", MemberChips.YouTag));
                 var city = string.IsNullOrEmpty(m.city) ? "" : $"  ·  {m.city}";
                 var highlight = query.Length > 0 && (m.displayName ?? "").ToLowerInvariant().Contains(query);
                 var chip = MemberChips.Create(parent, m.displayName ?? "?", city, tags.ToArray(), highlight, m.avatarKey);

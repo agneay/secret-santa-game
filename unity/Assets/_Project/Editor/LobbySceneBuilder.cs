@@ -283,7 +283,9 @@ namespace SecretSanta.EditorTools
 
             // Members (live)
             var members = Group("MembersColumn", columns.transform, false, 10);
-            Layout(members, flexibleWidth: 1, flexibleHeight: 1);
+            // explicit widths: otherwise the long notices in the wishlist column claim nearly all the room
+            Layout(members, preferredWidth: 320, flexibleWidth: 1, flexibleHeight: 1);
+            members.GetComponent<LayoutElement>().minWidth = 260;
             Heading("MembersHeading", members.transform, "Members", 28);
 
             var (membersScroll, membersContent) = ScrollList("Members", members.transform);
@@ -293,7 +295,8 @@ namespace SecretSanta.EditorTools
 
             // Wishlist and gift ideas
             var wish = Group("Wishlist", columns.transform, false, 12);
-            Layout(wish, flexibleWidth: 1.3f, flexibleHeight: 1);
+            Layout(wish, preferredWidth: 420, flexibleWidth: 1.3f, flexibleHeight: 1);
+            wish.GetComponent<LayoutElement>().minWidth = 300;
             Heading("WishlistHeading", wish.transform, "Your wishlist", 28);
             var privacy = Label("WishlistPrivacy", wish.transform, "Only you can see it.", 18, FontStyle.Italic,
                 TextAnchor.MiddleLeft);
