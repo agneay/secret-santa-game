@@ -64,6 +64,7 @@ namespace SecretSanta.Features.Lobby
         [Header("Draw & Reveal")]
         public Text drawStatusText;
         public Button runDrawButton;
+        public Button revealInOneMinButton;
         public Button openRevealButton;
         public Button dropOutButton;
         public Button avatarButton;          // older scenes: cycles presets
@@ -134,6 +135,7 @@ namespace SecretSanta.Features.Lobby
             saveWishlistButton.onClick.AddListener(OnSaveWishlist);
             giftIdeasButton.onClick.AddListener(OnGiftIdeas);
             if (runDrawButton != null) runDrawButton.onClick.AddListener(OnRunDraw);
+            if (revealInOneMinButton != null) revealInOneMinButton.onClick.AddListener(OnRevealInOneMinute);
             if (openRevealButton != null) openRevealButton.onClick.AddListener(OnOpenReveal);
             if (dropOutButton != null) dropOutButton.onClick.AddListener(OnDropOut);
             if (avatarButton != null) avatarButton.onClick.AddListener(OnCycleAvatar);
@@ -369,6 +371,11 @@ namespace SecretSanta.Features.Lobby
                 runDrawButton.gameObject.SetActive(isOrg && group.status == GroupStatus.OPEN);
                 runDrawButton.interactable = _busy == 0 && group.members.Count >= 2;
             }
+            if (revealInOneMinButton != null)
+            {
+                revealInOneMinButton.gameObject.SetActive(isOrg && group.status == GroupStatus.DRAWN);
+                revealInOneMinButton.interactable = _busy == 0;
+            }
             if (openRevealButton != null)
             {
                 var showReveal = group.status == GroupStatus.REVEALED || (_api.IsMock && group.status == GroupStatus.DRAWN);
@@ -486,6 +493,20 @@ namespace SecretSanta.Features.Lobby
                 AnalyticsService.Track("draw_run", groupId);
                 OnGroupUpdated(updated);
                 SetStatus("Names drawn! Each member's assignment is sealed until reveal night.", false);
+            });
+        }
+
+        async void OnRevealInOneMinute()
+        {
+            if (_selected == null) return;
+            var groupId = _selected.id;
+            var at = DateTime.UtcNow.AddSeconds(60)
+                .ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+            await Run("Scheduling reveal in 1 minute…", async () =>
+            {
+                var updated = await _api.SetRevealAtAsync(groupId, at);
+                OnGroupUpdated(updated);
+                SetStatus($"Reveal scheduled for {FormatDate(at)}.", false);
             });
         }
 
