@@ -8,6 +8,7 @@
     "callerRoleArns": "",
     "leaderboardCallerRoleArns": "",
     "permissionsBoundaryArn": "",
+    "allowUnboundedSandbox": "false",
     "@aws-cdk/core:defaultCrossStackReferences": "weak"
   }
 }

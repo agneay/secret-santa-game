@@ -58,6 +58,7 @@ Applying a permissions boundary only to the **deployer identity** does **not** c
      - `SecretSantaPartyCfnExecPolicy` needs `iam:CreateRole`, `iam:PutRolePolicy`, and `iam:PassRole` so CloudFormation can deploy Lambda/Step Functions roles.
      - Without a required boundary on those roles, a modified CloudFormation template could create `arn:aws:iam::670163018229:role/SecretSanta-x-Party-y` containing `Action: "*"` inline permissions and pass it to Lambda — granting effective admin privilege escalation.
    - **Maximum Runtime Ceiling:** Only `ap-south-1` `SecretSanta-*-Party-*` DynamoDB data operations (`GetItem`, `Query`, `PutItem`, `UpdateItem`, `DeleteItem`, `ConditionCheckItem`), WebSocket `prod/@connections/*` `ManageConnections`, `RoundTimer` `states:StartExecution`, `FinalizeFn` invoke, and CloudWatch Logs (`SecretSanta-*-Party-*` + Step Functions vended-log delivery). Explicitly denies `iam:*`, `sts:*`, `cloudformation:*`, `s3:*`, `ec2:*`, billing, and account actions.
+   - **Shared Boundary Trade-Off (`M-3`):** Right now all `11` Account C service roles share this single boundary policy so one pre-created customer-managed ARN governs the stack cleanly. As a result, `AllowStepFunctionsVendedLogsInMumbai`, `states:StartExecution`, and `lambda:InvokeFunction` sit inside the *ceiling* for Lambda roles too—though active effective permissions still come from each role's narrow inline policy (all 10 Lambda inline policies grant zero `iam:*`, `sts:*`, `s3:*`, `cloudformation:*`, or `logs:PutResourcePolicy`). Do **not** split automatically for the hackathon; if stricter separation is desired post-hackathon, split into `SecretSantaPartyLambdaBoundary` (for the 10 Lambda roles, removing `logs:PutResourcePolicy` / `DescribeLogGroups` `*` / `StartExecution` from non-Start Lambdas) and `SecretSantaPartySfnBoundary` (for `RoundTimerStateMachineRole`).
 
 ---
 
@@ -73,30 +74,35 @@ Updated inside `cloudFormationExecutionPolicy_SecretSantaPartyCfnExecPolicy` ([d
 | `iam:PassRole` | `arn:aws:iam::670163018229:role/SecretSanta-*-Party-*` | **`StringEquals: { "iam:PassedToService": ["lambda.amazonaws.com", "states.amazonaws.com"] }`** | Cannot pass CDK bootstrap/admin roles or pass roles to EC2/ECS/IAM/Glue; only bounded party roles created under the policy above can be passed. |
 | **Explicit `Deny` Statement** | `*` | Always denies `iam:DeleteRolePermissionsBoundary`, `iam:PutRolePermissionsBoundary`, `iam:UpdateAssumeRolePolicy`, `iam:CreatePolicy*`, `iam:DeletePolicy*`, `iam:SetDefaultPolicyVersion`, `iam:CreateUser*`, `iam:CreateAccessKey`, `iam:PutUserPolicy`, `iam:AttachUserPolicy`, and all billing/account/org APIs | Prevents stripping or swapping the permissions boundary after creation, mutating trust policies on existing roles, modifying boundary policy documents, or creating IAM users/access keys. |
 
-> **Important Cross-Check on Pre-Existing Roles:** AWS IAM's `iam:PassRole` does not itself carry a condition key inspecting the passed role's boundary. Security depends on ensuring **all** `SecretSanta-*-Party-*` roles in Account `670163018229` are either nonexistent before first deploy or already carry `SecretSantaPartyRuntimeBoundary` (because `PutRolePolicy`/`CreateRole` enforce `iam:PermissionsBoundary` at creation/update time).
+> **Important Cross-Check on Pre-Existing Unbounded Roles (`M-1`):** AWS IAM's `iam:PassRole` **does not evaluate `iam:PermissionsBoundary` on the passed role ARN**. Therefore, even with `SecretSantaPartyCfnExecPolicy` blocking creation of new unbounded roles, a modified template could still pass an *already-existing* unbounded `SecretSanta-*-Party-*` role if one was created previously (e.g., from an earlier unbounded sandbox deploy).
+> - **Required Read-Only Pre-Deploy Audit (Do Not Auto-Delete/Modify):**
+>   Run `npm run preflight -- --account 670163018229 --region ap-south-1 --profile <AWS_LOGIN_PROFILE> --boundary-arn arn:aws:iam::670163018229:policy/SecretSantaPartyRuntimeBoundary` (or `aws iam list-roles` + `aws iam get-role`) before every hardened deploy. Never delete or modify discovered roles without explicit owner authorization.
 
 ---
 
-## 5. CDK Bootstrap Implications & Implementation Trade-Off (Option A vs. Option B)
+## 5. CDK Bootstrap Posture & Hardened Option A Procedure (`H-2`)
 
-Per PR #17 review, there are two valid ways to bootstrap Account C (`670163018229`, `ap-south-1`):
+**Hardened Policy Standard:** Hardened Account C deployments require **Option A** (customer-managed `SecretSantaPartyCfnExecPolicy` + pre-created `SecretSantaPartyRuntimeBoundary`). **Never use a bare `cdk bootstrap` command as the hardened procedure**, because omitting `--cloudformation-execution-policies` silently attaches `arn:aws:iam::aws:policy/AdministratorAccess` to `cdk-hnb659fds-cfn-exec-role`.
 
-### Option A — Hardened Custom Execution Policy + Runtime Boundary *(Full Least-Privilege Draft)*
-- **What is required BEFORE deploying with `SecretSantaPartyCfnExecPolicy`:**
-  1. Account owner manually creates `SecretSantaPartyRuntimeBoundary` (from [runtime-permissions-boundary.json](runtime-permissions-boundary.json)) and `SecretSantaPartyCfnExecPolicy` (from [deployment-policy-draft.json](deployment-policy-draft.json), replacing `<RUNTIME_PERMISSIONS_BOUNDARY_NAME>`).
-  2. Bootstrap CDK once passing the custom policy:
-     ```powershell
-     npx cdk bootstrap aws://670163018229/ap-south-1 --cloudformation-execution-policies arn:aws:iam::670163018229:policy/SecretSantaPartyCfnExecPolicy --profile <AWS_LOGIN_PROFILE>
-     ```
-  3. **Required Future Code PR (Do Not Skip):** Current [party/bin/app.ts](../../bin/app.ts) does **not** yet call `PermissionsBoundary.of(app).apply(...)`. Until a small code PR adds `PermissionsBoundary.of(app).apply(ManagedPolicy.fromManagedPolicyArn(...))` (parameterized via `-c permissionsBoundaryArn=...`), CloudFormation `CreateRole` **will fail with `AccessDenied`** under `SecretSantaPartyCfnExecPolicy` (confirming the boundary enforcement works).
+### Required Option A Setup & Preflight Sequence
+1. **Pre-Create Customer-Managed IAM Policies First (Owner Console/Admin Action):**
+   - `SecretSantaPartyRuntimeBoundary` from [runtime-permissions-boundary.json](runtime-permissions-boundary.json)
+   - `SecretSantaPartyCfnExecPolicy` from [deployment-policy-draft.json](deployment-policy-draft.json) (replacing `<RUNTIME_PERMISSIONS_BOUNDARY_NAME>` with `SecretSantaPartyRuntimeBoundary`).
+2. **Bootstrap Explicitly With Custom Execution Policy (No Silent `AdministratorAccess`):**
+   ```powershell
+   npx cdk bootstrap aws://670163018229/ap-south-1 --cloudformation-execution-policies arn:aws:iam::670163018229:policy/SecretSantaPartyCfnExecPolicy --profile <AWS_LOGIN_PROFILE>
+   ```
+3. **Verify Bootstrap Role Read-Only Before Every Hardened Deploy:**
+   ```powershell
+   npm run preflight -- --account 670163018229 --region ap-south-1 --profile <AWS_LOGIN_PROFILE> --boundary-arn arn:aws:iam::670163018229:policy/SecretSantaPartyRuntimeBoundary
+   ```
+   This script **fails closed** if `arn:aws:iam::aws:policy/AdministratorAccess` is attached to `cdk-hnb659fds-cfn-exec-role-670163018229-ap-south-1`, if `SecretSantaPartyCfnExecPolicy` or `SecretSantaPartyRuntimeBoundary` is missing, or if pre-existing unbounded `SecretSanta-*-Party-*` roles exist. *(Note: preflight checks are a prerequisite only, not proof of live runtime enforcement.)*
+4. **Fail-Closed CDK Enforcement (Implemented in PR #19 + `fix/account-c-deployment-fail-closed`):**
+   - [party/lib/config.ts](../../lib/config.ts) requires `-c permissionsBoundaryArn=...` (matching configured `account`, rejecting AWS-managed policies, wildcards, and malformed paths) and applies `PermissionsBoundary.of(scope).apply(...)` at stack scope in [party/lib/permissions-boundary.ts](../../lib/permissions-boundary.ts).
+   - `stage=demo` strictly rejects missing boundaries and prohibits `allowUnboundedSandbox=true`. An explicit `-c allowUnboundedSandbox=true` opt-in exists solely for emergency isolated sandbox testing.
 - **CDK Bootstrap Role Treatment:**
-  - `cdk-hnb659fds-cfn-exec-role`: Bound by `SecretSantaPartyCfnExecPolicy` above.
-  - `cdk-hnb659fds-deploy-role`, `file-publishing-role`, `lookup-role`: Auto-created by `cdk bootstrap` with narrow trust to Account `670163018229` and scoped only to S3 assets/SSM/CloudFormation handoff. Do **not** grant direct `iam:PassRole` on them outside CloudFormation.
-
-### Option B — Default CDK Bootstrap for Short-Lived Sandbox *(Alternative Trade-Off)*
-- Standard `cdk bootstrap aws://670163018229/ap-south-1` attaches `AdministratorAccess` to `cdk-hnb659fds-cfn-exec-role`.
-- **Trade-off:** Avoids mid-stack `AccessDenied` debugging during a time-boxed hackathon and needs zero code changes to `party/bin/app.ts`, **at the cost that CloudFormation execution is unrestricted (`AdministratorAccess`)** if someone can modify templates and deploy.
-- **Recommended Posture:** Use **Option A** once `PermissionsBoundary.of(app).apply(...)` is merged in a minimal follow-up PR; if the team explicitly approves **Option B** for the short-lived sandbox only, keep human sign-in strictly via `aws login` (no access keys), keep `runtime-permissions-boundary.json` ready for demo hardening, and review `git diff` / synthesized IAM templates (`runtime-iam-audit.md`) before every `cdk deploy`.
+  - `cdk-hnb659fds-cfn-exec-role`: Must carry **only** `SecretSantaPartyCfnExecPolicy` (no `AdministratorAccess`).
+  - `cdk-hnb659fds-deploy-role`, `file-publishing-role`, `lookup-role`: Auto-created by `cdk bootstrap` scoped to Account `670163018229` S3 assets/SSM/CloudFormation handoff; unaffected by stack-scoped `applyRuntimePermissionsBoundary`.
 
 ---
 
@@ -110,7 +116,7 @@ Per PR #17 review, there are two valid ways to bootstrap Account C (`67016301822
 
 ## 7. Known Policy Limitations (Honest Assessment)
 
-1. **CDK App Boundary Hook Not Yet in Code:** `party/bin/app.ts` does not yet invoke `PermissionsBoundary.of(app).apply(...)` (intentionally kept out of this docs-only security PR). Deploying against the strict `SecretSantaPartyCfnExecPolicy` requires that follow-up PR first.
+1. **Pre-Creation Boundary Dependency:** CDK applies `ManagedPolicy.fromManagedPolicyArn` at stack scope (`party/lib/permissions-boundary.ts`) and enforces `permissionsBoundaryArn` fail-closed (`party/lib/config.ts`). Because `SecretSantaPartyCfnExecPolicy` denies `iam:CreatePolicy`, `SecretSantaPartyRuntimeBoundary` must already exist in Account `670163018229` IAM prior to `cdk deploy`.
 2. **API Gateway v2 Resource ARNs:** `apigateway:POST /apis` uses `arn:aws:apigateway:ap-south-1::/apis*` and `::/tags*` because the API ID is generated by AWS at deploy time; locked to `ap-south-1`.
 3. **CloudWatch `logs:DescribeLogGroups`:** Requires `Resource: "*"` in AWS IAM; locked to `ap-south-1`.
 4. **IAM Global Endpoint:** IAM control-plane actions use `arn:aws:iam::670163018229:...` (empty region field), so `aws:RequestedRegion: "ap-south-1"` is applied to all regional services (DynamoDB, Lambda, Step Functions, API Gateway, Logs, CloudFormation, S3, SSM) and omitted from global IAM statements so CloudFormation does not fail `AccessDenied` on `us-east-1` IAM endpoints.
