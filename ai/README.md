@@ -36,6 +36,7 @@ npm run smoke -- <AiBaseUrl>                          # signed calls work, unsig
 | `mock` | `true`: contract-shaped answers, no Bedrock or Polly |
 | `modelId` | Default `amazon.nova-micro-v1:0` |
 | `voiceId` | Default `Matthew` (standard engine) |
+| `corsOrigins` | Browser origins allowed to GET voice clips (S3 CORS), comma-separated. Default: the WebGL build on CloudFront |
 | `callerRoleArns` | Account A roles allowed to call, comma-separated. Preferred |
 | `callerAccountId` | Account A's ID; used only while no role ARNs are set |
 | `geminiFallback` | `true`: when Bedrock fails, try Google's Gemini API before the curated list. Creates a secret for the key. Default `false` |

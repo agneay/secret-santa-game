@@ -3,7 +3,7 @@ import { AccountPrincipal, ArnPrincipal, IPrincipal, PolicyStatement } from 'aws
 import { Architecture, FunctionUrlAuthType, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
-import { BlockPublicAccess, Bucket, BucketEncryption } from 'aws-cdk-lib/aws-s3';
+import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods } from 'aws-cdk-lib/aws-s3';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import * as path from 'path';
@@ -17,6 +17,8 @@ export interface AiStackProps extends StackProps {
   /** Fall back to Google's Gemini API for /ideas when Bedrock fails. Creates the key's secret. */
   geminiFallback: boolean;
   geminiModel: string;
+  /** Browser origins (e.g. the WebGL build on CloudFront) allowed to GET voice clips through presigned URLs. */
+  corsOrigins: string[];
   /** Account A. Used only when no role ARNs are given yet. */
   callerAccountId: string;
   /** Account A roles allowed to call: GiftIdeasRoleArn, VoiceLineRoleArn, the reveal workflow role. */
@@ -35,6 +37,19 @@ export class AiStack extends Stack {
       enforceSSL: true,
       removalPolicy: isDemo ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
       autoDeleteObjects: !isDemo,
+      // WebGL players download their clip straight from S3; the browser needs CORS for that.
+      // Reads still need a presigned URL: CORS only lets the listed sites see the response.
+      cors: props.corsOrigins.length
+        ? [
+            {
+              allowedOrigins: props.corsOrigins,
+              allowedMethods: [HttpMethods.GET, HttpMethods.HEAD],
+              allowedHeaders: ['Range'],
+              exposedHeaders: ['Content-Length', 'Content-Range', 'Content-Type', 'ETag'],
+              maxAge: 3600,
+            },
+          ]
+        : undefined,
       lifecycleRules: [
         { prefix: 'ideas/', expiration: Duration.days(1) },
         { prefix: 'voice/', expiration: Duration.days(30) },
@@ -102,6 +117,7 @@ export class AiStack extends Stack {
       description: 'Give to Agneay as the backend context value aiBaseUrl',
     });
     new CfnOutput(this, 'AiAccountId', { value: this.account, description: 'Give to Agneay as aiAccountId' });
+    new CfnOutput(this, 'VoiceCorsOrigins', { value: props.corsOrigins.join(',') || 'none' });
     new CfnOutput(this, 'AiMode', { value: props.mock ? 'mock' : props.geminiFallback ? 'live (Bedrock, then Gemini)' : 'live' });
     new CfnOutput(this, 'AllowedCallers', {
       value: principals.length ? props.callerRoleArns.join(',') || props.callerAccountId : 'none (same-account only)',
