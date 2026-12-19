@@ -61,6 +61,7 @@ npx cdk diff --all -c stage=sandbox -c region=ap-south-1 -c permissionsBoundaryA
 
 ## Not yet verified
 
-- **A successful signed call from Account A.** Only the two Account A roles above can call the Function URLs, so Account A must run a signed `POST /party` and `GET /leaderboard`, then the 1-minute end-to-end reveal from `docs/party-checklist.md`.
+- [x] **A successful signed call from Account A.** Agneay (Account A) confirmed on 2026-12-19 that signed calls from the Account A roles reach the Function URLs. This created 2 test parties, which still need cleaning up.
+- [ ] **1-minute end-to-end reveal** from `docs/party-checklist.md`, with Chetan's game client connecting over `wss://`. This is being tested ahead of the rehearsal.
 - **Deployer user hygiene.** MFA, access keys, group membership and the attachment state of the four customer managed policies were not inspected, because `secret-santa-deployer` cannot read IAM user details by design. A root or admin sign-in is needed to check them.
 - **`SecretSantaPartyBootstrapOnce`.** The bootstrap is complete, so this temporary policy should be detached from `secret-santa-deployer` if it is still attached. This also needs a root or admin sign-in.

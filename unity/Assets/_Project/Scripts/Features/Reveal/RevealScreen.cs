@@ -56,7 +56,7 @@ namespace SecretSanta.Features.Reveal
             _voiceSource.spatialBlend = 0f;
 
             groupTitleText.text = _group.name;
-            receiverNameText.text = "Tap below to unwrap your Secret Santa match!";
+            receiverNameText.text = "Your envelope is here. Open it to see who you're buying for!";
             voiceStatusText.text = "";
             statusText.text = "";
 
@@ -75,7 +75,7 @@ namespace SecretSanta.Features.Reveal
         {
             if (_revealed) return;
             revealButton.interactable = false;
-            statusText.text = "Fetching your assignment…";
+            statusText.text = "Opening your envelope…";
             try
             {
                 _assignment = await _api.MyAssignmentAsync(_group.id);
@@ -83,7 +83,7 @@ namespace SecretSanta.Features.Reveal
 
                 if (_assignment == null)
                 {
-                    statusText.text = "No assignment found yet. Has the draw been run?";
+                    statusText.text = "Your envelope isn't ready yet. Ask the organiser to draw names first.";
                     revealButton.interactable = true;
                     return;
                 }
@@ -96,7 +96,7 @@ namespace SecretSanta.Features.Reveal
                         ? _assignment.receiverId
                         : _assignment.receiverName;
                     revealButton.gameObject.SetActive(false);
-                    statusText.text = "Ready for the live unwrap party!";
+                    statusText.text = "That's who you're buying for. Shh, keep it secret! Now join everyone for the 60-second unwrapping race.";
                 };
 
                 // the snowflake swirl: spins in, grows to fill the screen, the match appears behind it
