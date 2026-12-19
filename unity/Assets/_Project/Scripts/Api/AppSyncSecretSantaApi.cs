@@ -19,6 +19,7 @@ namespace SecretSanta.Api
             "offLimits { a b }";
 
         const string WishlistFields = "userId groupId items updatedAt";
+        const string GifteeWishlistFields = "userId groupId items lockedCount unlockedBy updatedAt";
 
         const string MyGroupsQuery =
             "query MyGroups { myGroups { " + GroupFields + " } }";
@@ -38,7 +39,7 @@ namespace SecretSanta.Api
             "saveWishlist(groupId: $groupId, items: $items) { " + WishlistFields + " } }";
 
         const string MyGifteeWishlistQuery =
-            "query MyGifteeWishlist($groupId: ID!) { myGifteeWishlist(groupId: $groupId) { " + WishlistFields + " } }";
+            "query MyGifteeWishlist($groupId: ID!) { myGifteeWishlist(groupId: $groupId) { " + GifteeWishlistFields + " } }";
 
         const string GiftIdeasQuery =
             "query GiftIdeas($groupId: ID!) { giftIdeas(groupId: $groupId) }";
