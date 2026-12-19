@@ -55,6 +55,10 @@ namespace SecretSanta.EditorTools
             var confirm = Group("ConfirmPanel", card.transform, false, 14);
             OnGlass(Label("ConfirmHint", confirm.transform, "Enter the code we emailed you", 26));
             var code = Input("Code", confirm.transform, "6-digit code", InputField.ContentType.IntegerNumber);
+            var spamNote = OnGlass(Label("ConfirmNote", confirm.transform,
+                "The code can take up to a minute. Check Spam or Promotions for an email from no-reply@verificationemail.com.",
+                18, FontStyle.Italic), MutedText);
+            spamNote.GetComponent<LayoutElement>().minHeight = 40;
             var row2 = Row("Buttons", confirm.transform, 520f, 14);
             var confirmBtn = Btn("Confirm", row2.transform, "Confirm", look: ButtonLook.Gold);
             var resend = Btn("Resend", row2.transform, "Resend code", look: ButtonLook.Ice);
