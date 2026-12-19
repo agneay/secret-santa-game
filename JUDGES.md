@@ -4,7 +4,9 @@ A Secret Santa gift exchange turned into a multiplayer game. Friends in differen
 group, share private wishlists, let the game draw names, find out together at a set "kickoff"
 time with Santa announcing their match, then race each other in a live unwrapping party.
 
-**Play it:** https://dyzj6phj0agr1.cloudfront.net (desktop Chrome or Edge, sound on)
+## Live link
+
+**Play it here: https://dyzj6phj0agr1.cloudfront.net** (desktop Chrome or Edge, sound on)
 **Demo video:** _link added at submission_
 
 ## Try it in 5 minutes
