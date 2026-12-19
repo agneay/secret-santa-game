@@ -15,8 +15,7 @@ Built for **WeMakeDevs × AWS Winter Hacks 2026** on four AWS accounts in three 
 
 ## 🎬 Demo video (3 min)
 
-<!-- YOUTUBE: replace YOUTUBE_URL below with the video's link -->
-<a href="YOUTUBE_URL" title="Watch the 3-minute demo on YouTube">
+<a href="https://youtu.be/2g1EpxbTYG8" title="Watch the 3-minute demo on YouTube">
   <img src="docs/images/demo-video-thumbnail.jpg" alt="Watch the 3-minute demo of Secret Santa: The Game" width="100%">
 </a>
 

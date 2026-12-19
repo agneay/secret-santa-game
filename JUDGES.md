@@ -7,7 +7,7 @@ time with Santa announcing their match, then race each other in a live unwrappin
 ## Live link
 
 **Play it here: https://dyzj6phj0agr1.cloudfront.net** (desktop Chrome or Edge, sound on)
-**Demo video:** _link added at submission_
+**Demo video (3 min):** https://youtu.be/2g1EpxbTYG8
 
 ## Try it in 5 minutes
 
