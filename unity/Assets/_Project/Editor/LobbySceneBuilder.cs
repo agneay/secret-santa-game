@@ -314,6 +314,12 @@ namespace SecretSanta.EditorTools
             wishlistNotice.color = MutedText;
             wishlistNotice.GetComponent<LayoutElement>().minHeight = 24;
 
+            screen.wishlistHintText = Label("WishlistHint", wish.transform,
+                "Add at least 3 wishes. Your Santa unlocks them by playing the race!",
+                18, FontStyle.Italic, TextAnchor.MiddleLeft);
+            screen.wishlistHintText.color = Gold;
+            screen.wishlistHintText.GetComponent<LayoutElement>().minHeight = 24;
+
             var buttons = Row("Buttons", wish.transform, 520f, 12);
             screen.saveWishlistButton = Btn("Save", buttons.transform, "Save wishlist", look: ButtonLook.Pine);
             // gift ideas live on the Reveal screen now: they're for your giftee, after the kickoff (#46)

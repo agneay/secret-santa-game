@@ -62,6 +62,8 @@ namespace SecretSanta.Api
         public string userId;
         public string groupId;
         public List<string> items = new List<string>();
+        public int lockedCount;
+        public string unlockedBy;
         public string updatedAt;
 
         [Preserve] public Wishlist() { }

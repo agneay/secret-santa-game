@@ -126,12 +126,25 @@ namespace SecretSanta.Api
             return Wishlists.TryGetValue(Key(groupId, me), out var w) ? Copy(w) : null;
         }
 
-        /// <summary>Like the real API (#46): only after the kickoff, and only your giftee's list.</summary>
+        /// <summary>Like the real API (#46, #49): only after the kickoff, and only your giftee's unlocked wishes.</summary>
         public async Task<Wishlist> MyGifteeWishlistAsync(string groupId)
         {
             await MainThread.Delay(Latency);
             var giftee = GifteeFor(groupId);
-            return Wishlists.TryGetValue(Key(groupId, giftee), out var w) ? Copy(w) : MockGifteeWishlist(groupId, giftee);
+            var full = Wishlists.TryGetValue(Key(groupId, giftee), out var w) ? Copy(w) : MockGifteeWishlist(groupId, giftee);
+            if (full == null) return null;
+            var all = full.items ?? new List<string>();
+            full.unlockedBy = "KICKOFF";
+            if (all.Count > 1)
+            {
+                full.lockedCount = all.Count - 1;
+                full.items = new List<string> { all[0] };
+            }
+            else
+            {
+                full.lockedCount = 0;
+            }
+            return full;
         }
 
         string GifteeFor(string groupId)

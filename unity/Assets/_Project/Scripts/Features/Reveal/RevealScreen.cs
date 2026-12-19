@@ -157,15 +157,34 @@ namespace SecretSanta.Features.Reveal
                 var wishlist = await _api.MyGifteeWishlistAsync(_group.id);
                 if (this == null || gifteeWishlistText == null) return;
                 var items = wishlist?.items ?? new List<string>();
-                gifteeWishlistText.text = items.Count == 0
-                    ? $"{GifteeName} hasn't written a wishlist yet. Gift ideas will be more general."
-                    : string.Join("\n", items.Select(i => "• " + i));
+                var locked = wishlist?.lockedCount ?? 0;
+                if (items.Count == 0 && locked == 0)
+                {
+                    gifteeWishlistText.text = $"{GifteeName} hasn't written a wishlist yet. Gift ideas will be more general.";
+                }
+                else
+                {
+                    var lines = new List<string>(items.Count + locked + 2);
+                    foreach (var item in items) lines.Add("• " + item);
+                    for (int i = 0; i < locked; i++) lines.Add("• [Locked wish]");
+                    lines.Add(UnlockHintText(wishlist?.unlockedBy, locked));
+                    gifteeWishlistText.text = string.Join("\n", lines);
+                }
             }
             catch (Exception e)
             {
                 Debug.LogWarning("[Reveal] giftee wishlist: " + e.Message);
                 if (gifteeWishlistText != null) gifteeWishlistText.text = "Couldn't open their wishlist right now.";
             }
+        }
+
+        static string UnlockHintText(string unlockedBy, int lockedCount)
+        {
+            if (lockedCount <= 0 || string.Equals(unlockedBy, "FASTEST", StringComparison.OrdinalIgnoreCase))
+                return "You unlocked every wish!";
+            if (string.Equals(unlockedBy, "PLAYED", StringComparison.OrdinalIgnoreCase))
+                return "Win a round to unlock the rest!";
+            return "Play the unwrapping race to unlock more!";
         }
 
         async void OnGiftIdeas()
