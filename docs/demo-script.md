@@ -16,8 +16,9 @@ fallback if the party misbehaves on the day.
       build (already confirmed, no email code). Passwords stay out of docs and off screen: sign in
       *before* sharing your screen. Judges use Judge 1–3; their passwords are only in the submission form.
 - [ ] Sound on for everyone, notifications off, browser zoom 100%.
-- [ ] Wishlists ready to paste (they can't be edited after the kickoff):
-      P1 "books, filter coffee, fairy lights"; P2 "headphones, board games, dark chocolate".
+- [ ] Wishlists ready to paste, **at least 3 different wishes each** (the race unlocks them; they
+      can't be edited after the kickoff): O "scented candle, notebook, green tea, puzzle";
+      P1 "books, filter coffee, fairy lights, warm socks"; P2 "headphones, board games, dark chocolate, plant".
 - [ ] No leftover group with names drawn and a kickoff time set, or it starts by itself.
 - [ ] N has the architecture diagram open (`docs/images/secret_santa_unity_game_aws.png`).
 - [ ] Optional: the Step Functions execution list (project A) in a tab, to show during the wait.
@@ -32,14 +33,14 @@ fallback if the party misbehaves on the day.
 | 0:00 | Nobody | Sign-in screen | "Secret Santa is fun, until your friends live in four different cities. *Secret Santa: The Game* turns the gift exchange into a multiplayer game, built on four AWS accounts." |
 | 0:20 | **O** | **Create a group** (name, budget ₹1000) → shows the group ID | "The organiser creates a group with a budget and shares the ID." |
 | 0:35 | **P1, P2** | **Join a group** → paste the ID → their names pop into O's lobby | "Friends join from anywhere, and every lobby updates live." |
-| 0:50 | **P1** | Wishlist → paste the wishes → **Save wishlist** | "Everyone writes a short wishlist. Only your Secret Santa will ever see it, and only after the kickoff." |
+| 0:50 | **P1** | Wishlist → paste 3+ wishes → **Save wishlist** | "Everyone writes a short wishlist of at least three wishes. Only your Secret Santa will ever see it, and only after the kickoff." |
 | 1:10 | **O** | **Draw names** → "Names drawn and sealed" | "The draw makes one gift chain. Nobody draws themselves, and nobody knows who they're buying for yet, not even the organiser." |
-| 1:25 | **O** | **Reveal in 1m** → "Kickoff at …" | "Now the organiser sets the kickoff. Everyone finds out together, at the same moment, wherever they are." |
+| 1:25 | **O** | **Kick off in 1 minute** → "Kickoff at …" | "Now the organiser sets the kickoff. Everyone finds out together, at the same moment, wherever they are." |
 | 1:30 | Nobody | **The wait** (filler lines below) | About 60 seconds |
 | 2:30 | Nobody | Every screen switches to the kickoff by itself → P1 **opens the envelope** → **Santa: "Ho! Ho! Ho!… You drew… Prasanna!"** | Stay quiet while the voice plays. Then: "Each player hears only their own match." |
-| 2:50 | **P1** | Giftee's wishlist appears → **Get gift ideas for Prasanna** → 4–5 ideas, all under budget | "Now P1 can see Prasanna's wishlist, but Prasanna will never know who their Santa is. Stuck on what to buy? AI turns the wishlist into gift ideas that fit the budget." |
-| 3:20 | **P1, P2** | **Join live party** → **Start round** → tap the present as fast as possible | "Then everyone jumps into the unwrapping race: a live party in another AWS account and region, over WebSockets." |
-| 3:50 | **P1** | Round over → "Fastest Unwrapper!" → **Leaderboard** | "The winner gets bragging rights until gift day, and every round lands on the group leaderboard." |
+| 2:50 | **P1** | The envelope shows **1 wish** from Prasanna's list → **Get gift ideas for Prasanna** → 4–5 ideas, all under budget | "The envelope shows one of Prasanna's wishes, and Prasanna will never know who their Santa is. **Play the race to unlock one more wish; win to unlock all of them.** Stuck already? AI turns the wishlist into gift ideas that fit the budget." |
+| 3:20 | **P1, P2** | **Join live party** → **Start round** → tap the present as fast as possible | "So everyone jumps into the unwrapping race: a live party in another AWS account and region, over WebSockets." |
+| 3:50 | **P1** | Round over → "Fastest Unwrapper!" → everyone who played gets **one more wish**; the winner unlocks **all of them** → **Leaderboard** | "Everyone who played unlocks one more wish, and the winner unlocks the whole list, plus bragging rights until gift day. Every round lands on the group leaderboard." |
 | 4:05 | **N** | Architecture diagram | "Under the hood: four AWS accounts in three regions, talking only through IAM-signed calls, with no shared keys and everything in code. Secret Santa: The Game. Happy holidays!" |
 
 **Ending B (only if the party fails on the day):** at 3:20, P2 shows their own kickoff and voice

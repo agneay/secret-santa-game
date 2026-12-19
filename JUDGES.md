@@ -17,14 +17,14 @@ A draw needs 3 players.
    windows or profiles. They're ready to use, with no email code.
 2. **Create a group** (any name, a budget) as Judge 1. Copy the group ID.
 3. **Join a group** with that ID as Judge 2 and Judge 3.
-4. Everyone writes a **wishlist** and presses **Save wishlist**. Only your Secret Santa will see
+4. Everyone writes a **wishlist** (write at least 3 wishes) and presses **Save wishlist**. Only your Secret Santa will see
    it, and only after the kickoff.
-5. Judge 1 (the organiser) presses **Draw names**, then **Reveal in 1m**.
+5. Judge 1 (the organiser) presses **Draw names**, then **Kick off in 1 minute**.
 6. Wait about a minute. Every window switches to the kickoff by itself. **Open your envelope** to
    hear Santa announce who you drew.
-7. See your giftee's wishlist and press **Get gift ideas for {name}**.
-8. **Join live party**, press **Start round** and tap the present as fast as you can. Check the
-   **Leaderboard** afterwards.
+7. The envelope shows **1 wish** from your giftee's list. Press **Get gift ideas for {name}**.
+8. **Join live party**, press **Start round** and tap the present as fast as you can.
+   Play to unlock one more wish; win to unlock all of them. Then check the **Leaderboard**.
 
 ## What to look for
 
