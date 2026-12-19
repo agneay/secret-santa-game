@@ -40,15 +40,28 @@ namespace SecretSanta.EditorTools
             var mode = OnGlass(Label("Mode", header.transform, "", 18, FontStyle.Italic), new Color(0.7f, 0.86f, 0.98f, 0.8f));
             Entrance(header, UiEntrance.Mode.Stagger, 0.1f);
 
-            // Sign in / sign up
+            // Sign in / create account: one form, two modes (SignInScreen.SetMode). Sign in shows email,
+            // password and "Forgot password?"; create account adds the name field and asks for a new password.
             var credentials = Group("CredentialsPanel", card.transform, false, 14);
-            var nameInput = Input("Name", credentials.transform, "Display name (for new accounts)", InputField.ContentType.Name);
+            var formTitle = Heading("FormTitle", credentials.transform, "Welcome back", 30, TextAnchor.MiddleCenter);
+            var nameInput = Input("Name", credentials.transform, "Your name (shown to your group)", InputField.ContentType.Name);
             var email = Input("Email", credentials.transform, "Email", InputField.ContentType.EmailAddress);
             var password = Input("Password", credentials.transform, "Password", InputField.ContentType.Password);
-            var row1 = Row("Buttons", credentials.transform, 520f, 14);
-            var signIn = Btn("SignIn", row1.transform, "Sign in", look: ButtonLook.Gold);
-            var signUp = Btn("SignUp", row1.transform, "Create account", look: ButtonLook.Berry);
+            var signIn = Btn("SignIn", credentials.transform, "Sign in", look: ButtonLook.Gold);
+            var signUp = Btn("SignUp", credentials.transform, "Create account", look: ButtonLook.Berry);
             signUp.gameObject.AddComponent<FrostShatterOnClick>();
+            var links = Row("Links", credentials.transform, 520f, 12);
+            var switchMode = Btn("SwitchMode", links.transform, "New here? Create an account", look: ButtonLook.Glass);
+            var forgotBtn = Btn("ForgotPassword", links.transform, "Forgot password?", look: ButtonLook.Glass);
+            foreach (var link in new[] { switchMode, forgotBtn })
+            {
+                Layout(link.gameObject, preferredHeight: 52);
+                link.GetComponent<ButtonSkin>().shine = false;
+                link.GetComponentInChildren<Text>().fontSize = 21;
+            }
+            // the account link gets most of the row so it stays on one line
+            Layout(switchMode.gameObject, flexibleWidth: 1.8f);
+            Layout(forgotBtn.gameObject, flexibleWidth: 1f);
             Entrance(credentials, UiEntrance.Mode.Stagger, 0.25f);
 
             // Confirm code
@@ -72,6 +85,16 @@ namespace SecretSanta.EditorTools
             var setPw = Btn("SetPassword", newPw.transform, "Set password and sign in", look: ButtonLook.Gold);
             Entrance(newPw);
 
+            // Forgot password
+            var forgot = Group("ForgotPasswordPanel", card.transform, false, 14);
+            OnGlass(Label("ForgotHint", forgot.transform, "Enter the reset code we emailed you", 26));
+            var resetCode = Input("ResetCode", forgot.transform, "6-digit reset code", InputField.ContentType.IntegerNumber);
+            var resetNewPw = Input("ResetNewPassword", forgot.transform, "New password (8+ chars)", InputField.ContentType.Password);
+            var rowForgot = Row("Buttons", forgot.transform, 520f, 14);
+            var confirmResetBtn = Btn("ConfirmReset", rowForgot.transform, "Reset password", look: ButtonLook.Gold);
+            var forgotBackBtn = Btn("ForgotBack", rowForgot.transform, "Back", look: ButtonLook.Glass);
+            Entrance(forgot);
+
             // Signed in
             var signedIn = Group("SignedInPanel", card.transform, false, 14);
             var user = OnGlass(Label("User", signedIn.transform, "", 26));
@@ -82,8 +105,8 @@ namespace SecretSanta.EditorTools
             var signOut = Btn("SignOut", row3.transform, "Sign out", look: ButtonLook.Glass);
             Entrance(signedIn);
 
-            var status = OnGlass(Label("Status", card.transform, "", 22, FontStyle.Italic));
-            status.GetComponent<LayoutElement>().minHeight = 44;
+            var status = OnGlass(Label("Status", card.transform, "", 20, FontStyle.Italic));
+            status.GetComponent<LayoutElement>().minHeight = 68;
 
             // Wire the screen
             var screen = canvasGo.AddComponent<SignInScreen>();
@@ -92,17 +115,25 @@ namespace SecretSanta.EditorTools
             screen.passwordInput = password;
             screen.codeInput = code;
             screen.newPasswordInput = newPwInput;
+            screen.resetCodeInput = resetCode;
+            screen.resetNewPasswordInput = resetNewPw;
             screen.signInButton = signIn;
             screen.signUpButton = signUp;
+            screen.forgotPasswordButton = forgotBtn;
             screen.confirmButton = confirmBtn;
             screen.resendButton = resend;
             screen.backButton = back;
             screen.newPasswordButton = setPw;
+            screen.confirmResetButton = confirmResetBtn;
+            screen.forgotBackButton = forgotBackBtn;
             screen.continueButton = continueBtn;
             screen.signOutButton = signOut;
+            screen.switchModeButton = switchMode;
+            screen.formTitleText = formTitle;
             screen.credentialsPanel = credentials;
             screen.confirmPanel = confirm;
             screen.newPasswordPanel = newPw;
+            screen.forgotPasswordPanel = forgot;
             screen.signedInPanel = signedIn;
             screen.modeText = mode;
             screen.statusText = status;
@@ -118,6 +149,7 @@ namespace SecretSanta.EditorTools
 
             confirm.SetActive(false);
             newPw.SetActive(false);
+            forgot.SetActive(false);
             signedIn.SetActive(false);
 
             SaveScene(scene, ScenePath, 0);

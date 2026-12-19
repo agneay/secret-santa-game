@@ -36,6 +36,8 @@ namespace SecretSanta.Auth
         Task<AuthResult> ResendCodeAsync(string email);
         Task<AuthResult> SignInAsync(string email, string password);
         Task<AuthResult> CompleteNewPasswordAsync(string newPassword);
+        Task<AuthResult> ForgotPasswordAsync(string email);
+        Task<AuthResult> ConfirmForgotPasswordAsync(string email, string code, string newPassword);
         Task<AuthResult> RefreshAsync();
         void SignOut();
     }

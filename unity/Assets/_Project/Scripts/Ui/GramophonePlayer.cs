@@ -183,13 +183,17 @@ namespace SecretSanta.Ui
             _titleText.rectTransform.pivot = new Vector2(0f, 1f);
             _titleText.rectTransform.anchoredPosition = isLobby ? new Vector2(70f, -8f) : new Vector2(142f, -14f);
             _titleText.rectTransform.sizeDelta = isLobby ? new Vector2(150f, 26f) : new Vector2(188f, 44f);
-            _titleText.horizontalOverflow = isLobby ? HorizontalWrapMode.Overflow : HorizontalWrapMode.Wrap;
+            _titleText.horizontalOverflow = HorizontalWrapMode.Overflow; // one line; MarqueeText scrolls it
 
             _subText = MakeText(panel.transform, "TrackHint", font, isLobby ? 12 : 14, FontStyle.Italic, new Color(0.78f, 0.92f, 0.98f, 0.9f));
             _subText.rectTransform.anchorMin = _subText.rectTransform.anchorMax = new Vector2(0f, 1f);
             _subText.rectTransform.pivot = new Vector2(0f, 1f);
             _subText.rectTransform.anchoredPosition = isLobby ? new Vector2(70f, -36f) : new Vector2(142f, -56f);
             _subText.rectTransform.sizeDelta = isLobby ? new Vector2(150f, 20f) : new Vector2(188f, 22f);
+
+            // long song names glide inside their box instead of spilling out of the panel
+            MarqueeText.Wrap(_titleText);
+            MarqueeText.Wrap(_subText);
 
             // Pause / Play button
             var pauseGo = new GameObject("PauseButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(ButtonPopAnimator));

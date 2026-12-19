@@ -433,7 +433,20 @@ namespace SecretSanta.EditorTools
             root.GetComponent<Image>().color = new Color(0.01f, 0.04f, 0.1f, 0.35f);
             root.AddComponent<RoundedImage>().radius = 20f;
 
-            var scroll = root.GetComponent<ScrollRect>();
+            // swap in NestedScrollRect: at its ends it hands the wheel/drag on to the page's scroll
+            var plain = root.GetComponent<ScrollRect>();
+            var viewportRef = plain.viewport;
+            var contentRef = plain.content;
+            var hBar = plain.horizontalScrollbar;
+            var vBar = plain.verticalScrollbar;
+            UnityEngine.Object.DestroyImmediate(plain);
+            var scroll = root.AddComponent<NestedScrollRect>();
+            scroll.viewport = viewportRef;
+            scroll.content = contentRef;
+            scroll.horizontalScrollbar = hBar;
+            scroll.verticalScrollbar = vBar;
+            scroll.horizontalScrollbarSpacing = -3;
+            scroll.verticalScrollbarSpacing = -3;
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Elastic;
             scroll.elasticity = 0.08f;
