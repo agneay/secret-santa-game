@@ -10,11 +10,22 @@ Built for **WeMakeDevs × AWS Winter Hacks 2026** on four AWS accounts in three 
 | | |
 |---|---|
 | ▶ **Play it** | **https://dyzj6phj0agr1.cloudfront.net** (desktop Chrome or Edge, sound on) |
-| 🎬 **Demo video (3 min)** | _YouTube link: added at submission_ |
 | 🧑‍⚖️ **Judges' guide** | [JUDGES.md](JUDGES.md): try the whole game in 5 minutes |
 | 📐 **Architecture** | [docs/architecture.md](docs/architecture.md) |
 
-![Architecture](docs/images/secret_santa_unity_game_aws.png)
+## 🎬 Demo video (3 min)
+
+<!-- YOUTUBE: replace YOUTUBE_URL below with the video's link -->
+<a href="YOUTUBE_URL" title="Watch the 3-minute demo on YouTube">
+  <img src="docs/images/demo-video-thumbnail.jpg" alt="Watch the 3-minute demo of Secret Santa: The Game" width="100%">
+</a>
+
+## 📐 Architecture
+
+![Architecture: four AWS accounts in three Regions, connected by IAM-signed calls](docs/images/secret_santa_unity_game_aws.png)
+
+Four AWS accounts in three Regions, one per teammate, talking only through IAM-signed (SigV4)
+calls. Every resource is AWS CDK code. [Full details](docs/architecture.md)
 
 ---
 
