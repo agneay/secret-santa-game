@@ -276,7 +276,7 @@ namespace SecretSanta.EditorTools
             screen.drawStatusText.color = MutedText;
             Layout(screen.drawStatusText.gameObject, flexibleWidth: 1.4f);
             screen.runDrawButton = Btn("RunDraw", drawRow.transform, "Run draw", look: ButtonLook.Gold);
-            screen.revealInOneMinButton = Btn("RevealIn1Min", drawRow.transform, "Reveal in 1m", look: ButtonLook.Gold);
+            screen.revealInOneMinButton = Btn("RevealIn1Min", drawRow.transform, "Kick off in 1 minute", look: ButtonLook.Gold);
             screen.openRevealButton = Btn("OpenReveal", drawRow.transform, "Open reveal", look: ButtonLook.Berry);
             screen.openRevealButton.gameObject.AddComponent<Pulse>();
             screen.dropOutButton = Btn("DropOut", drawRow.transform, "Drop out", look: ButtonLook.Danger);
