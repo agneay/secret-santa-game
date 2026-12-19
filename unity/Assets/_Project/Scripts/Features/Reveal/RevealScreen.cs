@@ -166,7 +166,7 @@ namespace SecretSanta.Features.Reveal
                 {
                     var lines = new List<string>(items.Count + locked + 2);
                     foreach (var item in items) lines.Add("• " + item);
-                    for (int i = 0; i < locked; i++) lines.Add("• 🔒 Hidden wish");
+                    for (int i = 0; i < locked; i++) lines.Add("• [Locked wish]");
                     lines.Add(UnlockHintText(wishlist?.unlockedBy, locked));
                     gifteeWishlistText.text = string.Join("\n", lines);
                 }
@@ -181,10 +181,10 @@ namespace SecretSanta.Features.Reveal
         static string UnlockHintText(string unlockedBy, int lockedCount)
         {
             if (lockedCount <= 0 || string.Equals(unlockedBy, "FASTEST", StringComparison.OrdinalIgnoreCase))
-                return "🏆 You unlocked every wish!";
+                return "You unlocked every wish!";
             if (string.Equals(unlockedBy, "PLAYED", StringComparison.OrdinalIgnoreCase))
-                return "🔒 Win a round to unlock the rest!";
-            return "🔒 Play the unwrapping race to unlock more!";
+                return "Win a round to unlock the rest!";
+            return "Play the unwrapping race to unlock more!";
         }
 
         async void OnGiftIdeas()
