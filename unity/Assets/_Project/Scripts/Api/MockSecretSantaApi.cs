@@ -126,6 +126,30 @@ namespace SecretSanta.Api
             return Wishlists.TryGetValue(Key(groupId, me), out var w) ? Copy(w) : null;
         }
 
+        /// <summary>Like the real API (#46): only after the kickoff, and only your giftee's list.</summary>
+        public async Task<Wishlist> MyGifteeWishlistAsync(string groupId)
+        {
+            await MainThread.Delay(Latency);
+            var giftee = GifteeFor(groupId);
+            return Wishlists.TryGetValue(Key(groupId, giftee), out var w) ? Copy(w) : MockGifteeWishlist(groupId, giftee);
+        }
+
+        string GifteeFor(string groupId)
+        {
+            var me = Me;
+            var group = RequireMember(groupId, me);
+            if (group.status != GroupStatus.REVEALED)
+                throw new ApiException("Gift ideas unlock at the kickoff, when you find out who you're buying for.", "NotRevealed");
+            if (!Assignments.TryGetValue(Key(groupId, me), out var a))
+                throw new ApiException("You don't have anyone to buy for in this group.", "NoAssignment");
+            return a.receiverId;
+        }
+
+        // mock players never write wishlists, so give them a believable one
+        static Wishlist MockGifteeWishlist(string groupId, string userId) => userId != null && userId.StartsWith("mock-")
+            ? new Wishlist { groupId = groupId, userId = userId, items = new List<string> { "a cosy scarf", "dark chocolate", "a mystery novel" } }
+            : null;
+
         public async Task<Wishlist> SaveWishlistAsync(string groupId, IReadOnlyList<string> items)
         {
             await MainThread.Delay(Latency);
@@ -147,7 +171,9 @@ namespace SecretSanta.Api
             await MainThread.Delay(Latency * 4); // pretend Bedrock is thinking
             var me = Me;
             var group = RequireMember(groupId, me);
-            var items = Wishlists.TryGetValue(Key(groupId, me), out var w) ? w.items : new List<string>();
+            var giftee = GifteeFor(groupId); // ideas are for the person you're buying for (#46)
+            var items = Wishlists.TryGetValue(Key(groupId, giftee), out var w) ? w.items
+                : MockGifteeWishlist(groupId, giftee)?.items ?? new List<string>();
             var price = $"{group.budget} {group.currency}";
 
             if (items.Count == 0)
@@ -169,6 +195,14 @@ namespace SecretSanta.Api
             if (!group.IsOrganiser(me)) throw new ApiException("Only the organiser can run the draw.", "Unauthorized");
             if (group.status != GroupStatus.OPEN) throw new ApiException("The draw has already been run.", "InvalidState");
             if (group.members.Count < 2) throw new ApiException("Need at least 2 members to run the draw.", "InvalidState");
+            Draw(group);
+            return Copy(group);
+        }
+
+        // the draw itself, shared with the mock reveal (Step Functions runs it there, not the organiser)
+        void Draw(Group group)
+        {
+            var groupId = group.id;
 
             // Simple cyclic derangement for mock mode
             var shuffled = group.members.OrderBy(_ => UnityEngine.Random.value).ToList();
@@ -187,7 +221,6 @@ namespace SecretSanta.Api
 
             group.status = GroupStatus.DRAWN;
             Publish(group);
-            return Copy(group);
         }
 
         public async Task<Group> DropOutAsync(string groupId)
@@ -309,7 +342,7 @@ namespace SecretSanta.Api
             await MainThread.Delay(Latency);
             var me = Me;
             var group = RequireMember(groupId, me);
-            if (group.status == GroupStatus.OPEN) await RunDrawAsync(groupId);
+            if (group.status == GroupStatus.OPEN) Draw(group);
             group.status = GroupStatus.REVEALED;
             Publish(group);
             return Copy(group);

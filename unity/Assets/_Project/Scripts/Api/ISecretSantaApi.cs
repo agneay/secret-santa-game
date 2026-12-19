@@ -21,6 +21,8 @@ namespace SecretSanta.Api
         Task<Group> JoinGroupAsync(string groupId);
 
         Task<Wishlist> MyWishlistAsync(string groupId);
+        /// <summary>The wishlist of the person you're buying for. Only after the kickoff (REVEALED); null if none.</summary>
+        Task<Wishlist> MyGifteeWishlistAsync(string groupId);
         Task<Wishlist> SaveWishlistAsync(string groupId, IReadOnlyList<string> items);
         Task<List<string>> GiftIdeasAsync(string groupId);
 

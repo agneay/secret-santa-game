@@ -109,6 +109,7 @@ namespace SecretSanta.Features.Lobby
 
             userText.text = $"{AuthSession.Email}";
             modeText.text = _api.IsMock ? "Mock backend (fill in AwsConfigLocal to use AppSync)" : "AppSync";
+            modeText.gameObject.SetActive(Application.isEditor || _api.IsMock); // developer label only
             groupButtonTemplate.gameObject.SetActive(false);
             _noGroupsDefault = noGroupsText.text;
             if (groupSearchInput != null) groupSearchInput.onValueChanged.AddListener(_ => OnSearchChanged());
@@ -133,7 +134,7 @@ namespace SecretSanta.Features.Lobby
             joinButton.onClick.AddListener(OnJoin);
             copyIdButton.onClick.AddListener(OnCopyId);
             saveWishlistButton.onClick.AddListener(OnSaveWishlist);
-            giftIdeasButton.onClick.AddListener(OnGiftIdeas);
+            if (giftIdeasButton != null) giftIdeasButton.onClick.AddListener(OnGiftIdeas); // older scenes only
             if (runDrawButton != null) runDrawButton.onClick.AddListener(OnRunDraw);
             if (revealInOneMinButton != null) revealInOneMinButton.onClick.AddListener(OnRevealInOneMinute);
             if (openRevealButton != null) openRevealButton.onClick.AddListener(OnOpenReveal);
@@ -274,7 +275,7 @@ namespace SecretSanta.Features.Lobby
 
             _savedItems = new List<string>();
             wishlistInput.text = "";
-            giftIdeasText.text = "";
+            if (giftIdeasText != null) giftIdeasText.text = "";
 
             if (group == null) return;
             _ = LoadWishlist(group.id);
@@ -299,6 +300,15 @@ namespace SecretSanta.Features.Lobby
             var news = Describe(before, updated);
             if (news != null) SetStatus(news, false);
         }
+
+        /// <summary>Group status in plain words instead of OPEN / DRAWN / REVEALED.</summary>
+        static string FriendlyStatus(GroupStatus status) => status switch
+        {
+            GroupStatus.OPEN => "Open to join",
+            GroupStatus.DRAWN => "Names drawn",
+            GroupStatus.REVEALED => "Kickoff done",
+            _ => status.ToString()
+        };
 
         static string Describe(Group before, Group after)
         {
@@ -336,8 +346,8 @@ namespace SecretSanta.Features.Lobby
 
             var organiser = group.FindMember(group.organiserId)?.displayName ?? "someone";
             var role = group.IsOrganiser(me) ? "You're the organiser" : $"Organiser: {organiser}";
-            var reveal = string.IsNullOrEmpty(group.revealAt) ? "" : $"  ·  Reveal: {FormatDate(group.revealAt)}";
-            groupInfoText.text = $"Budget {group.budget} {group.currency}  ·  {group.status}  ·  {role}{reveal}";
+            var reveal = string.IsNullOrEmpty(group.revealAt) ? "" : $"  ·  Kickoff: {FormatDate(group.revealAt)}";
+            groupInfoText.text = $"Budget {group.budget} {group.currency}  ·  {FriendlyStatus(group.status)}  ·  {role}{reveal}";
 
             RebuildMemberChips(group, true);
 
@@ -357,12 +367,16 @@ namespace SecretSanta.Features.Lobby
                 drawStatusText.text = group.status switch
                 {
                     GroupStatus.OPEN => isOrg
-                        ? $"Ready to draw ({group.members.Count} members)."
-                        : "Waiting for the organiser to run the draw.",
+                        ? (group.members.Count >= 3
+                            ? $"Everyone in? Draw names when you're ready ({group.members.Count} people)."
+                            : $"You need at least 3 people to draw names. {group.members.Count} so far.")
+                        : "Waiting for the organiser to draw names.",
                     GroupStatus.DRAWN => _api.IsMock
-                        ? "Names drawn! Click Open Reveal to test reveal night."
-                        : "Names drawn! Waiting for reveal night.",
-                    GroupStatus.REVEALED => "Reveal night is live! Unwrap your match & join the party.",
+                        ? "Names drawn! Press Open Reveal to try the kickoff."
+                        : (string.IsNullOrEmpty(group.revealAt)
+                            ? "Names drawn and sealed. The organiser will pick a time when everyone finds out together."
+                            : $"Names drawn and sealed. Everyone finds out together at {FormatDate(group.revealAt)}."),
+                    GroupStatus.REVEALED => "It's kickoff time! Open your envelope to see who you're buying for, then join the unwrapping race.",
                     _ => ""
                 };
             }
@@ -487,12 +501,12 @@ namespace SecretSanta.Features.Lobby
         {
             if (_selected == null) return;
             var groupId = _selected.id;
-            await Run("Running the Secret Santa draw…", async () =>
+            await Run("Drawing names…", async () =>
             {
                 var updated = await _api.RunDrawAsync(groupId);
                 AnalyticsService.Track("draw_run", groupId);
                 OnGroupUpdated(updated);
-                SetStatus("Names drawn! Each member's assignment is sealed until reveal night.", false);
+                SetStatus("Names drawn! Nobody knows who they're buying for yet, not even you. Set a kickoff time so everyone finds out together.", false);
             });
         }
 
@@ -502,11 +516,11 @@ namespace SecretSanta.Features.Lobby
             var groupId = _selected.id;
             var at = DateTime.UtcNow.AddSeconds(60)
                 .ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
-            await Run("Scheduling reveal in 1 minute…", async () =>
+            await Run("Setting the kickoff for 1 minute from now…", async () =>
             {
                 var updated = await _api.SetRevealAtAsync(groupId, at);
                 OnGroupUpdated(updated);
-                SetStatus($"Reveal scheduled for {FormatDate(at)}.", false);
+                SetStatus($"Kickoff at {FormatDate(at)}. Everyone sees their match at the same moment, so keep the game open!", false);
             });
         }
 
@@ -515,7 +529,7 @@ namespace SecretSanta.Features.Lobby
             if (_selected == null) return;
             if (_selected.status == GroupStatus.DRAWN && _api is MockSecretSantaApi mock)
             {
-                await Run("Starting reveal night (mock)…", async () =>
+                await Run("Starting the kickoff (practice mode)…", async () =>
                 {
                     var updated = await mock.TriggerMockRevealAsync(_selected.id);
                     OnGroupUpdated(updated);
@@ -855,7 +869,7 @@ namespace SecretSanta.Features.Lobby
             _busy = Mathf.Max(0, _busy + delta);
             var idle = _busy == 0;
             foreach (var b in new[] { refreshButton, createButton, joinButton, giftIdeasButton })
-                b.interactable = idle;
+                if (b != null) b.interactable = idle;
             saveWishlistButton.interactable = idle && _selected != null && _selected.status != GroupStatus.REVEALED;
             if (_selected != null) RefreshDrawControls(_selected);
             foreach (var b in _groupButtons) b.interactable = idle;

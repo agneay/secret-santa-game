@@ -99,6 +99,28 @@ namespace SecretSanta.Auth
             return HandleAuthResponse(body, _challengeUsername);
         }
 
+        public async Task<AuthResult> ForgotPasswordAsync(string email)
+        {
+            var (_, error) = await Call("ForgotPassword", new JObject
+            {
+                ["ClientId"] = _config.cognitoAppClientId,
+                ["Username"] = email
+            });
+            return error ?? AuthResult.Ok("We emailed you a reset code (it can take a minute; check Spam or Promotions too).");
+        }
+
+        public async Task<AuthResult> ConfirmForgotPasswordAsync(string email, string code, string newPassword)
+        {
+            var (_, error) = await Call("ConfirmForgotPassword", new JObject
+            {
+                ["ClientId"] = _config.cognitoAppClientId,
+                ["Username"] = email,
+                ["ConfirmationCode"] = code,
+                ["Password"] = newPassword
+            });
+            return error ?? AuthResult.Ok("Password reset. You can sign in now.");
+        }
+
         public async Task<AuthResult> RefreshAsync()
         {
             if (string.IsNullOrEmpty(AuthSession.RefreshToken))

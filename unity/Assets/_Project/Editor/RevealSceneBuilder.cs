@@ -47,6 +47,19 @@ namespace SecretSanta.EditorTools
             var voiceStatus = OnGlass(Label("VoiceStatus", plate.transform, "", 22, FontStyle.Italic), UiPalette.Frost);
             Entrance(plate, UiEntrance.Mode.Self, 0.3f);
 
+            // After the unwrap: the giftee's wishlist and AI gift ideas for them (#46). Hidden until then.
+            var giftee = CardPanel("GifteePanel", card.transform, padding: 22, spacing: 10);
+            giftee.GetComponent<GlassPanel>().fill = new Color(0.02f, 0.07f, 0.16f, 0.45f);
+            var gifteeHeading = Heading("GifteeHeading", giftee.transform, "What they're wishing for", 28, TextAnchor.MiddleLeft);
+            var gifteeWishlist = OnGlass(Label("GifteeWishlist", giftee.transform, "", 24, FontStyle.Normal, TextAnchor.UpperLeft));
+            var ideasBtn = Btn("GiftIdeas", giftee.transform, "Get gift ideas", look: ButtonLook.Gold);
+            var ideasText = OnGlass(Label("GiftIdeasText", giftee.transform, "", 22, FontStyle.Normal, TextAnchor.UpperLeft));
+            var aiNote = Label("GiftIdeasAiNotice", giftee.transform,
+                "Ideas come from an AI (Google Gemini for now), from their wishlist and your group's budget. Use your own judgement!",
+                17, FontStyle.Italic, TextAnchor.MiddleLeft);
+            aiNote.color = MutedText;
+            giftee.SetActive(false);
+
             var actions = Group("Actions", card.transform, false, 14);
             var row = Row("Buttons", actions.transform, 700f, 14);
             var revealBtn = Btn("Reveal", row.transform, "Unwrap match", look: ButtonLook.Gold);
@@ -73,6 +86,11 @@ namespace SecretSanta.EditorTools
             screen.joinPartyButton = partyBtn;
             screen.backToLobbyButton = backBtn;
             screen.iceBurst = burst;
+            screen.gifteePanel = giftee;
+            screen.gifteeHeadingText = gifteeHeading;
+            screen.gifteeWishlistText = gifteeWishlist;
+            screen.giftIdeasButton = ideasBtn;
+            screen.giftIdeasText = ideasText;
 
             SaveScene(scene, ScenePath, 2);
         }

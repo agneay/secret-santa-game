@@ -38,6 +38,8 @@ namespace SecretSanta.Features.Party
         float _tapTimer;
         bool _recordedFinish;
 
+        bool _partyClosed;
+
         async void Awake()
         {
             _api = Services.Api;
@@ -69,8 +71,9 @@ namespace SecretSanta.Features.Party
                 var ticket = await _api.MyPartyTicketAsync(_group.id);
                 if (ticket == null)
                 {
+                    _partyClosed = true;
                     statusText.text = "Party hasn't opened yet. Wait for reveal night!";
-                    timerText.text = "Waiting for Party";
+                    timerText.text = "The party opens on reveal night";
                     return;
                 }
                 AnalyticsService.Track("party_joined", _group.id);
@@ -82,7 +85,10 @@ namespace SecretSanta.Features.Party
             }
             catch (Exception e)
             {
-                statusText.text = "Failed to join party: " + e.Message;
+                Debug.LogWarning("[Party] join failed: " + e);
+                _partyClosed = true;
+                timerText.text = "Couldn't join the party";
+                statusText.text = "Couldn't reach the party. Go back to the lobby and try again.";
             }
         }
 
@@ -90,7 +96,7 @@ namespace SecretSanta.Features.Party
 
         void Update()
         {
-            if (_client == null) return;
+            if (_client == null || _partyClosed) return;
             _client.TickCountdownTransition();
             UpdateTimerLabel();
 
@@ -132,20 +138,20 @@ namespace SecretSanta.Features.Party
                     timerText.text = "Connecting to party…";
                     break;
                 case PartyState.Lobby:
-                    timerText.text = "Waiting in Party Lobby — tap Start Round when ready!";
+                    timerText.text = "Waiting for everyone to arrive. Press Start when at least 2 of you are here!";
                     break;
                 case PartyState.Countdown:
                     var left = Math.Max(0, (_client.StartsAtUtc - now).TotalSeconds);
-                    timerText.text = $"Get ready! Round {_client.Round} starts in {left:0.0}s";
+                    timerText.text = $"Get ready to unwrap! Round {_client.Round} starts in {left:0}…";
                     break;
                 case PartyState.Running:
                     var rem = Math.Max(0, (_client.EndsAtUtc - now).TotalSeconds);
-                    timerText.text = $"TAP THE GIFT! {rem:0.0}s left";
+                    timerText.text = $"Tap the present as fast as you can! {rem:0}s left";
                     break;
                 case PartyState.Completed:
                     timerText.text = string.IsNullOrEmpty(_client.Winner)
-                        ? $"Round {_client.Round} finished!"
-                        : $"Round {_client.Round} complete — Winner: {DisplayNameFor(_client.Winner)}!";
+                        ? $"Round {_client.Round} is over! Nobody unwrapped anything. Play again?"
+                        : $"{DisplayNameFor(_client.Winner)} is the Fastest Unwrapper! Bragging rights until gift day.";
                     break;
             }
         }
@@ -172,8 +178,8 @@ namespace SecretSanta.Features.Party
                 for (var i = 0; i < _client.Results.Count; i++)
                 {
                     var e = _client.Results[i];
-                    var badges = e.badges != null && e.badges.Count > 0 ? $"  [{string.Join(", ", e.badges)}]" : "";
-                    lb.AppendLine($"{i + 1}. {DisplayNameFor(e.userId)} — {e.score} pts{badges}");
+                    var badges = BadgeText(e.badges);
+                    lb.AppendLine($"{i + 1}. {DisplayNameFor(e.userId)} — {e.score} presents{badges}");
                 }
                 if (!_recordedFinish)
                 {
@@ -209,12 +215,12 @@ namespace SecretSanta.Features.Party
             {
                 var entries = await _api.LeaderboardAsync(_group.id);
                 if (entries == null || entries.Count == 0 || _client.State == PartyState.Running) return;
-                var sb = new StringBuilder("Group Leaderboard (all rounds)\n");
+                var sb = new StringBuilder("Group leaderboard (every round so far)\n");
                 for (var i = 0; i < entries.Count; i++)
                 {
                     var e = entries[i];
-                    var badges = e.badges != null && e.badges.Count > 0 ? $"  [{string.Join(", ", e.badges)}]" : "";
-                    sb.AppendLine($"{i + 1}. {e.displayName} — {e.score} pts{badges}");
+                    var badges = BadgeText(e.badges);
+                    sb.AppendLine($"{i + 1}. {e.displayName} — {e.score} presents{badges}");
                 }
                 leaderboardText.text = sb.ToString().TrimEnd();
             }
@@ -222,6 +228,21 @@ namespace SecretSanta.Features.Party
             {
                 Debug.LogWarning("[Party] Leaderboard fetch failed: " + e.Message);
             }
+        }
+
+        /// <summary>Turns badge ids from the party server into words players understand.</summary>
+        static string BadgeText(System.Collections.Generic.IList<string> badges)
+        {
+            if (badges == null || badges.Count == 0) return "";
+            var names = new System.Collections.Generic.List<string>();
+            foreach (var b in badges)
+                names.Add(b switch
+                {
+                    "fast-unwrapper" => "Fastest Unwrapper",
+                    "participant" => "Joined the fun",
+                    _ => b
+                });
+            return "  · " + string.Join(", ", names);
         }
 
         string DisplayNameFor(string userId)

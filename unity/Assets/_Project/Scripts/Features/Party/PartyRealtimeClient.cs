@@ -96,7 +96,11 @@ namespace SecretSanta.Features.Party
         public void SendTapBatch(int count)
         {
             if (count <= 0 || State != PartyState.Running) return;
-            _seq++;
+            // The server ignores any batch whose seq isn't higher than the last one it took. A plain
+            // counter breaks if it's reset mid-round (a repeated countdown message, a reconnect), so the
+            // seq is also at least "milliseconds since the round started": always rising, never reused.
+            var sinceStart = (DateTime.UtcNow.AddMilliseconds(ClockOffsetMs) - StartsAtUtc).TotalMilliseconds;
+            _seq = Math.Max(_seq + 1, (int)Math.Min(int.MaxValue - 1, Math.Max(1d, sinceStart)));
             if (_isMock)
             {
                 var me = AuthSession.UserId ?? "me";
@@ -106,6 +110,24 @@ namespace SecretSanta.Features.Party
             }
             SendJson(new { action = "tap", n = count, seq = _seq });
         }
+
+        /// <summary>
+        /// What a player should see for a server error code, or null for codes that are routine
+        /// bookkeeping (a re-sent or over-fast tap batch is simply dropped; nothing to tell anyone).
+        /// </summary>
+        static string FriendlyError(string code) => code switch
+        {
+            "DUPLICATE_SEQ" or "RATE_LIMITED" or "TAP_CONFLICT" => null,
+            "ROUND_NOT_STARTED" => "Hold on, the countdown isn't over yet!",
+            "ROUND_ENDED" => "Time's up for this round!",
+            "ROUND_NOT_RUNNING" => "No round is running. Press Start Round to play.",
+            "ROUND_ALREADY_STARTED" => "A round is already under way!",
+            "NOT_ENOUGH_PLAYERS" => "Waiting for more players to join before starting.",
+            "TOO_MANY_PLAYERS" => "This party is full.",
+            "PARTY_EXPIRED" => "This party has ended. Head back to the lobby.",
+            "TIMER_START_FAILED" => "Couldn't start the round. Please try again.",
+            _ => "Something went wrong with the party connection. Trying again…"
+        };
 
         public void Dispose()
         {
@@ -128,7 +150,7 @@ namespace SecretSanta.Features.Party
             _ws = WebSocketFactory.Create();
             _ws.Opened += OnOpen;
             _ws.MessageReceived += OnMessage;
-            _ws.Errored += err => ErrorReceived?.Invoke(err);
+            _ws.Errored += err => { Debug.LogWarning("[Party] socket error: " + err); ErrorReceived?.Invoke("Connection hiccup. Reconnecting…"); };
             _ws.Closed += _ => ScheduleReconnect();
 
             try
@@ -138,7 +160,8 @@ namespace SecretSanta.Features.Party
             }
             catch (Exception e)
             {
-                ErrorReceived?.Invoke("Party connection failed: " + e.Message);
+                Debug.LogWarning("[Party] connect failed: " + e.Message);
+                ErrorReceived?.Invoke("Couldn't reach the party. Retrying…");
                 ScheduleReconnect();
             }
         }
@@ -173,8 +196,11 @@ namespace SecretSanta.Features.Party
                         break;
 
                     case "countdown":
-                        Round = (int?)obj["round"] ?? 1;
-                        _seq = 0;
+                        var countdownRound = (int?)obj["round"] ?? 1;
+                        // only a NEW round starts the tap sequence over; the server resends the countdown
+                        // for the round in progress (e.g. after a reconnect) and must not reset it
+                        if (countdownRound != Round || State == PartyState.Completed || State == PartyState.Lobby) _seq = 0;
+                        Round = countdownRound;
                         Winner = null;
                         Results.Clear();
                         UpdateClockOffset((string)obj["serverTime"]);
@@ -209,7 +235,9 @@ namespace SecretSanta.Features.Party
                     case "error":
                         var code = (string)obj["code"];
                         var msg = (string)obj["message"];
-                        ErrorReceived?.Invoke($"{code}: {msg}");
+                        Debug.Log($"[Party] server says {code}: {msg}");
+                        var friendly = FriendlyError(code);
+                        if (friendly != null) ErrorReceived?.Invoke(friendly);
                         break;
                 }
             }
@@ -245,7 +273,8 @@ namespace SecretSanta.Features.Party
             }
             catch (Exception e)
             {
-                ErrorReceived?.Invoke("Send failed: " + e.Message);
+                Debug.LogWarning("[Party] send failed: " + e.Message);
+                ErrorReceived?.Invoke("Connection lost. Reconnecting…");
             }
         }
 

@@ -202,9 +202,16 @@ namespace SecretSanta.EditorTools
             var layout = go.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(padding, padding, padding, padding);
             ConfigureLayout(layout, spacing);
-            AddSnowCap(go.transform);
+            if (IsTopLevelCard(parent)) AddSnowCap(go.transform);
             return go;
         }
+
+        /// <summary>Snow only settles on the outer cards; a panel inside a card stays clean.</summary>
+        static bool IsTopLevelCard(Transform parent) =>
+            parent.GetComponentInParent<GlassPanel>(true) == null &&
+            parent.GetComponentInParent<IceGlassCard>(true) == null;
+
+
 
         /// <summary>A drift of snow (with icicles) sitting on the top edge of a panel.</summary>
         public static SnowCap AddSnowCap(Transform panel)
@@ -433,7 +440,20 @@ namespace SecretSanta.EditorTools
             root.GetComponent<Image>().color = new Color(0.01f, 0.04f, 0.1f, 0.35f);
             root.AddComponent<RoundedImage>().radius = 20f;
 
-            var scroll = root.GetComponent<ScrollRect>();
+            // swap in NestedScrollRect: at its ends it hands the wheel/drag on to the page's scroll
+            var plain = root.GetComponent<ScrollRect>();
+            var viewportRef = plain.viewport;
+            var contentRef = plain.content;
+            var hBar = plain.horizontalScrollbar;
+            var vBar = plain.verticalScrollbar;
+            UnityEngine.Object.DestroyImmediate(plain);
+            var scroll = root.AddComponent<NestedScrollRect>();
+            scroll.viewport = viewportRef;
+            scroll.content = contentRef;
+            scroll.horizontalScrollbar = hBar;
+            scroll.verticalScrollbar = vBar;
+            scroll.horizontalScrollbarSpacing = -3;
+            scroll.verticalScrollbarSpacing = -3;
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Elastic;
             scroll.elasticity = 0.08f;
@@ -479,6 +499,7 @@ namespace SecretSanta.EditorTools
             layout.padding = new RectOffset(16, 16, 14, 14);
             ConfigureLayout(layout, spacing);
             content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            root.AddComponent<ScrollHints>(); // visible thumb + edge shadows, so you can tell it scrolls
             return (root, content);
         }
 

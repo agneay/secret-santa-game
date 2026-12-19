@@ -22,27 +22,35 @@ namespace SecretSanta.Features.SignIn
         public InputField passwordInput;
         public InputField codeInput;
         public InputField newPasswordInput;
+        public InputField resetCodeInput;
+        public InputField resetNewPasswordInput;
 
         [Header("Buttons")]
         public Button signInButton;
         public Button signUpButton;
+        public Button forgotPasswordButton;
         public Button confirmButton;
         public Button resendButton;
         public Button backButton;
         public Button newPasswordButton;
+        public Button confirmResetButton;
+        public Button forgotBackButton;
         public Button continueButton;
         public Button signOutButton;
+        public Button switchModeButton;   // "New here? Create an account" / "Already have an account? Sign in"
 
         [Header("Panels")]
         public GameObject credentialsPanel;
         public GameObject confirmPanel;
         public GameObject newPasswordPanel;
+        public GameObject forgotPasswordPanel;
         public GameObject signedInPanel;
 
         [Header("Text")]
         public Text modeText;
         public Text statusText;
         public Text userText;
+        public Text formTitleText;        // "Welcome back" / "Create your account"
 
         [Header("Effects (optional)")]
         public SecretSanta.Ui.IceBurstTransition iceBurst;
@@ -55,6 +63,7 @@ namespace SecretSanta.Features.SignIn
 
         IAuthService _auth;
         bool _busy;
+        bool _signUpMode;
         bool _burstOnNextPanel;
         GameObject _currentPanel;
         Color _defaultBackdropTint = Color.white;
@@ -72,15 +81,28 @@ namespace SecretSanta.Features.SignIn
             modeText.text = _auth.IsMock
                 ? "Mock sign-in (fill in AwsConfigLocal to use Cognito)"
                 : $"Cognito · {config.region}";
+            // a developer label: players on the live site don't need to see it
+            modeText.gameObject.SetActive(Application.isEditor || _auth.IsMock);
 
             signInButton.onClick.AddListener(OnSignIn);
             signUpButton.onClick.AddListener(OnSignUp);
+            if (forgotPasswordButton != null) forgotPasswordButton.onClick.AddListener(OnForgotPassword);
             confirmButton.onClick.AddListener(OnConfirm);
             resendButton.onClick.AddListener(OnResend);
             backButton.onClick.AddListener(() => Show(credentialsPanel));
             newPasswordButton.onClick.AddListener(OnSetNewPassword);
+            if (confirmResetButton != null) confirmResetButton.onClick.AddListener(OnConfirmForgotPassword);
+            if (forgotBackButton != null) forgotBackButton.onClick.AddListener(() => { Show(credentialsPanel); SetMode(false); });
             continueButton.onClick.AddListener(GoToLobby);
             signOutButton.onClick.AddListener(OnSignOut);
+            if (switchModeButton != null) switchModeButton.onClick.AddListener(() => SetMode(!_signUpMode));
+
+            // Enter submits: in the password box it runs the main action of the current mode
+            passwordInput.onEndEdit.AddListener(_ => { if (EnterPressed()) Primary(); });
+            emailInput.onEndEdit.AddListener(_ => { if (EnterPressed()) passwordInput.ActivateInputField(); });
+            if (nameInput != null) nameInput.onEndEdit.AddListener(_ => { if (EnterPressed()) emailInput.ActivateInputField(); });
+            codeInput.onEndEdit.AddListener(_ => { if (EnterPressed()) OnConfirm(); });
+            SetMode(false);
 
             SetStatus("", false);
             if (backdropImage == null)
@@ -96,6 +118,50 @@ namespace SecretSanta.Features.SignIn
             if (AuthSession.IsSignedIn) ShowSignedIn();
             else Show(credentialsPanel);
         }
+
+        // ---------- modes ----------
+
+        /// <summary>Sign in (email + password) or create an account (name + email + new password).</summary>
+        void SetMode(bool signUp)
+        {
+            _signUpMode = signUp;
+            if (formTitleText != null) formTitleText.text = signUp ? "Create your account" : "Welcome back";
+            if (nameInput != null)
+            {
+                var wasHidden = !nameInput.gameObject.activeSelf;
+                nameInput.gameObject.SetActive(signUp);
+                if (signUp && wasHidden)
+                {
+                    if (!nameInput.TryGetComponent<PopIn>(out var pop)) pop = nameInput.gameObject.AddComponent<PopIn>();
+                    pop.duration = 0.35f;
+                    pop.enabled = false;
+                    pop.enabled = true;
+                }
+            }
+            if (passwordInput.placeholder is Text ph)
+                ph.text = signUp ? "Create a password (8+ characters)" : "Password";
+            signInButton.gameObject.SetActive(!signUp);
+            signUpButton.gameObject.SetActive(signUp);
+            if (forgotPasswordButton != null) forgotPasswordButton.gameObject.SetActive(!signUp);
+            if (switchModeButton != null)
+            {
+                var label = switchModeButton.GetComponentInChildren<Text>();
+                if (label != null) label.text = signUp ? "Already have an account? Sign in" : "New here? Create an account";
+            }
+            SetStatus("", false);
+            (signUp && nameInput != null ? nameInput : emailInput).ActivateInputField();
+        }
+
+        void Primary()
+        {
+            if (_busy) return;
+            if (_signUpMode) OnSignUp();
+            else OnSignIn();
+        }
+
+        static bool EnterPressed() => Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+
+        // ---------- actions ----------
 
         async void OnSignIn()
         {
@@ -136,12 +202,43 @@ namespace SecretSanta.Features.SignIn
             await Run(() => _auth.CompleteNewPasswordAsync(newPasswordInput.text));
         }
 
+        async void OnForgotPassword()
+        {
+            if (!CheckEmail()) { Shake(); return; }
+            var result = await Run(() => _auth.ForgotPasswordAsync(Email));
+            if (result.Status == AuthStatus.Success && forgotPasswordPanel != null)
+            {
+                if (resetCodeInput != null) resetCodeInput.text = "";
+                if (resetNewPasswordInput != null) resetNewPasswordInput.text = "";
+                Show(forgotPasswordPanel);
+            }
+            else if (result.Status == AuthStatus.Error) Shake();
+        }
+
+        async void OnConfirmForgotPassword()
+        {
+            var code = resetCodeInput != null ? resetCodeInput.text.Trim() : "";
+            if (code.Length == 0) { SetStatus("Enter the reset code from your email.", true); return; }
+            var newPw = resetNewPasswordInput != null ? resetNewPasswordInput.text : "";
+            if (!CheckPassword(newPw, isNew: true)) return;
+
+            var result = await Run(() => _auth.ConfirmForgotPasswordAsync(Email, code, newPw));
+            if (result.Status == AuthStatus.Success)
+            {
+                passwordInput.text = "";
+                Show(credentialsPanel);
+                SetMode(false);
+                SetStatus("Password reset. Sign in with your new password.", false);
+            }
+        }
+
         void OnSignOut()
         {
             _auth.SignOut();
             passwordInput.text = "";
-            SetStatus("Signed out.", false);
             Show(credentialsPanel);
+            SetMode(false);
+            SetStatus("Signed out.", false);
         }
 
         async Task<AuthResult> Run(Func<Task<AuthResult>> operation)
@@ -245,14 +342,15 @@ namespace SecretSanta.Features.SignIn
             credentialsPanel.SetActive(panel == credentialsPanel);
             confirmPanel.SetActive(panel == confirmPanel);
             newPasswordPanel.SetActive(panel == newPasswordPanel);
+            if (forgotPasswordPanel != null) forgotPasswordPanel.SetActive(panel == forgotPasswordPanel);
             signedInPanel.SetActive(panel == signedInPanel);
         }
 
         void SetBusy(bool busy)
         {
             _busy = busy;
-            foreach (var b in new[] { signInButton, signUpButton, confirmButton, resendButton, backButton, newPasswordButton, continueButton, signOutButton })
-                b.interactable = !busy;
+            foreach (var b in new[] { signInButton, signUpButton, forgotPasswordButton, confirmButton, resendButton, backButton, newPasswordButton, confirmResetButton, forgotBackButton, continueButton, signOutButton, switchModeButton })
+                if (b != null) b.interactable = !busy;
         }
 
         void SetStatus(string message, bool isError)

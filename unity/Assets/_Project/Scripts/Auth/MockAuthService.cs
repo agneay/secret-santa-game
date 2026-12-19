@@ -57,6 +57,24 @@ namespace SecretSanta.Auth
         public Task<AuthResult> CompleteNewPasswordAsync(string newPassword) =>
             Done(AuthResult.Fail("Mock accounts never need a new password."));
 
+        public Task<AuthResult> ForgotPasswordAsync(string email)
+        {
+            if (!Users.ContainsKey(email))
+                return Done(AuthResult.Fail("No account with this email."));
+            return Done(AuthResult.Ok($"Mock mode: your reset code is {MockCode}."));
+        }
+
+        public Task<AuthResult> ConfirmForgotPasswordAsync(string email, string code, string newPassword)
+        {
+            if (!Users.TryGetValue(email, out var user))
+                return Done(AuthResult.Fail("No account with this email."));
+            if (code != MockCode)
+                return Done(AuthResult.Fail("Wrong code. (Mock mode: it's " + MockCode + ".)"));
+            user.Password = newPassword;
+            user.Confirmed = true;
+            return Done(AuthResult.Ok("Password reset (mock). You can sign in now."));
+        }
+
         public Task<AuthResult> RefreshAsync()
         {
             if (!AuthSession.IsSignedIn) return Done(AuthResult.Fail("Not signed in."));
