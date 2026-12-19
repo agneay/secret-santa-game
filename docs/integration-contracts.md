@@ -65,7 +65,7 @@ type Mutation {
   joinGroup(groupId: ID!): Group!
   setOffLimits(groupId: ID!, pairs: [PairInput!]!): Group!     # organiser only, status OPEN
   setRevealAt(groupId: ID!, revealAt: AWSDateTime!): Group!     # organiser only, before REVEALED
-  saveWishlist(groupId: ID!, items: [String!]!): Wishlist!
+  saveWishlist(groupId: ID!, items: [String!]!): Wishlist!   # 3 to 20 different wishes (WishlistTooShort below 3)
   runDraw(groupId: ID!): Group!                                 # organiser only
   dropOut(groupId: ID!): Group!                                 # see "Dropping out" below
   setAvatar(groupId: ID!, avatarKey: String!): Group!          # members only; preset keys, see "Avatars"
@@ -101,6 +101,8 @@ input PartyTicketInput {
   `GifteeWishlist` = `{ userId, groupId, items, lockedCount, unlockedBy, updatedAt }`. It is
   worked out from `GET /leaderboard` on every call, so it goes up as soon as a round's results
   are in; if account C can't be reached it falls back to `KICKOFF` rather than failing.
+- A wishlist needs **at least 3 different wishes** (blank and repeated ones don't count), so every
+  level unlocks something new. `saveWishlist` refuses fewer with a `WishlistTooShort` error.
 - `giftIdeas` is for the caller's giftee: it sends the giftee's unlocked wishes and the group budget to
   `POST /ideas`, and only when the group is `REVEALED` (`NotRevealed` error before that,
   `NoAssignment` if the caller has nobody to buy for). The AI API sees the list, never names.
