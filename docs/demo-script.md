@@ -12,9 +12,9 @@ fallback if the party misbehaves on the day.
 
 ## Before you start (15 minutes ahead)
 
-- [ ] **Demo accounts:** O, P1 and P2 each sign in to their own demo account on the CloudFront build.
-      The passwords are in the team's private chat, **never on screen or in a doc**. Sign in
-      *before* sharing your screen.
+- [ ] **Demo accounts:** O, P1 and P2 each sign in to their own team demo account on the CloudFront
+      build (already confirmed, no email code). Passwords stay out of docs and off screen: sign in
+      *before* sharing your screen. Judges use Judge 1–3; their passwords are only in the submission form.
 - [ ] Sound on for everyone, notifications off, browser zoom 100%.
 - [ ] Wishlists ready to paste (they can't be edited after the kickoff):
       P1 "books, filter coffee, fairy lights"; P2 "headphones, board games, dark chocolate".

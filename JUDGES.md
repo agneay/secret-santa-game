@@ -11,16 +11,18 @@ time with Santa announcing their match, then race each other in a live unwrappin
 
 ## Try it in 5 minutes
 
-You need **3 accounts** to draw names (three browser windows or profiles work).
+A draw needs 3 players, so use **Judge 1, Judge 2 and Judge 3** in three separate browser
+windows (use a different Chrome profile, or a normal window plus two Incognito/Guest windows, so
+each stays signed in on its own).
 
-1. **Sign in.** Use the demo accounts we gave you in the submission form, or **Create account**
-   with any email you can read (a confirmation code is emailed; check spam). We never publish
-   demo passwords in this repo.
-2. **Create a group** (any name, a budget) in window 1. Copy the group ID.
-3. **Join a group** with that ID in windows 2 and 3.
+1. **Sign in** as Judge 1, Judge 2 and Judge 3, one per window. The emails and passwords are in
+   our **submission form**; we never publish them in this repo. The accounts are ready to use, with
+   no email code needed.
+2. **Create a group** (any name, a budget) as Judge 1. Copy the group ID.
+3. **Join a group** with that ID as Judge 2 and Judge 3.
 4. Everyone writes a **wishlist** and presses **Save wishlist**. Only your Secret Santa will see
    it, and only after the kickoff.
-5. Window 1 (the organiser) presses **Draw names**, then **Reveal in 1m**.
+5. Judge 1 (the organiser) presses **Draw names**, then **Reveal in 1m**.
 6. Wait about a minute. Every window switches to the kickoff by itself. **Open your envelope** to
    hear Santa announce who you drew.
 7. See your giftee's wishlist and press **Get gift ideas for {name}**.
