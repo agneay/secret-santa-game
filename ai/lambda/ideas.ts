@@ -1,7 +1,7 @@
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { askGemini } from './gemini';
-import { curatedIdeas, ideasCacheKey, ideasPrompt, IdeasRequest, parseModelIdeas } from './shared';
+import { curatedIdeas, ideasCacheKey, ideasPrompt, IdeasRequest, parseModelIdeas, topUpIdeas } from './shared';
 
 const bedrock = new BedrockRuntimeClient({});
 const s3 = new S3Client({});
@@ -35,6 +35,7 @@ export async function getIdeas(r: IdeasRequest): Promise<{ ideas: string[] }> {
     }
   }
   if (!ideas) return { ideas: curatedIdeas(r) }; // don't cache the fallback, so the next call tries the models again
+  ideas = topUpIdeas(ideas, r); // a model answer with only 1 or 2 in-budget ideas looks thin
 
   await s3.send(new PutObjectCommand({ Bucket, Key, Body: JSON.stringify(ideas), ContentType: 'application/json' }));
   return { ideas };

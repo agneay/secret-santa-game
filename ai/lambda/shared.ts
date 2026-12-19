@@ -113,6 +113,15 @@ export function parseModelIdeas(raw: string, r: IdeasRequest): string[] | null {
   return ideas.length ? ideas : null;
 }
 
+/** The fewest ideas a player sees. A model answer with fewer valid ideas is topped up from the curated list. */
+export const MIN_IDEAS = 4;
+
+export function topUpIdeas(ideas: string[], r: IdeasRequest): string[] {
+  if (ideas.length >= MIN_IDEAS) return ideas;
+  const extra = curatedIdeas(r).filter((c) => !c.startsWith('Something from their wishlist'));
+  return [...ideas, ...extra].slice(0, Math.max(MIN_IDEAS, ideas.length));
+}
+
 /** Used when Bedrock fails twice. Prices are fractions of the budget, so they always fit. */
 export function curatedIdeas(r: IdeasRequest): string[] {
   const p = (f: number) => `${r.currency} ${Math.max(1, Math.round(r.budget * f))}`;

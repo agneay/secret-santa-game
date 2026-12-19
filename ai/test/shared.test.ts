@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BadRequest, curatedIdeas, ideasCacheKey, parseIdeasRequest, parseModelIdeas, parseVoiceRequest, santaSsml, voiceKey } from '../lambda/shared';
+import { BadRequest, curatedIdeas, ideasCacheKey, parseIdeasRequest, parseModelIdeas, parseVoiceRequest, santaSsml, voiceKey, topUpIdeas, MIN_IDEAS } from '../lambda/shared';
 
 const req = { wishlist: ['books', 'filter coffee'], budget: 1000, currency: 'INR' };
 
@@ -62,5 +62,19 @@ describe('santaSsml', () => {
   });
   it('versions the cache key, so old-style clips are not reused', () => {
     expect(voiceKey({ groupId: 'g', playerId: 'u', text: 'x' })).toMatch(/\/santa1-[0-9a-f]{32}\.mp3$/);
+  });
+});
+
+describe('topUpIdeas', () => {
+  const r = { wishlist: ['books'], budget: 800, currency: 'INR' } as never;
+  it('tops a thin model answer up to 4 with in-budget curated ideas', () => {
+    const out = topUpIdeas(['Kindle cover (about INR 700)'], r);
+    expect(out).toHaveLength(MIN_IDEAS);
+    expect(out[0]).toBe('Kindle cover (about INR 700)');
+    expect(out.slice(1).every((i) => !i.startsWith('Something from their wishlist'))).toBe(true);
+  });
+  it('leaves a full answer alone', () => {
+    const five = ['a', 'b', 'c', 'd', 'e'];
+    expect(topUpIdeas(five, r)).toBe(five);
   });
 });
