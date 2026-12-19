@@ -23,6 +23,7 @@ namespace SecretSanta.Features.Lobby
     public sealed class LobbyScreen : MonoBehaviour
     {
         public const string SceneName = "Lobby";
+        public const int MinWishlistItems = 3;
         public const int MaxWishlistItems = 20;
         /// <summary>Seconds between quiet background refreshes, a safety net for the live subscription.</summary>
         public const float AutoRefreshSeconds = 8f;
@@ -57,6 +58,7 @@ namespace SecretSanta.Features.Lobby
 
         [Header("Wishlist")]
         public InputField wishlistInput;
+        public Text wishlistHintText;
         public Button saveWishlistButton;
         public Button giftIdeasButton;
         public Text giftIdeasText;
@@ -134,6 +136,7 @@ namespace SecretSanta.Features.Lobby
             joinButton.onClick.AddListener(OnJoin);
             copyIdButton.onClick.AddListener(OnCopyId);
             saveWishlistButton.onClick.AddListener(OnSaveWishlist);
+            wishlistInput.onValueChanged.AddListener(_ => RefreshWishlistControls());
             if (giftIdeasButton != null) giftIdeasButton.onClick.AddListener(OnGiftIdeas); // older scenes only
             if (runDrawButton != null) runDrawButton.onClick.AddListener(OnRunDraw);
             if (revealInOneMinButton != null) revealInOneMinButton.onClick.AddListener(OnRevealInOneMinute);
@@ -353,7 +356,7 @@ namespace SecretSanta.Features.Lobby
 
             var canEditWishlist = group.status != GroupStatus.REVEALED;
             wishlistInput.interactable = canEditWishlist;
-            saveWishlistButton.interactable = canEditWishlist && _busy == 0;
+            RefreshWishlistControls();
 
             RefreshDrawControls(group);
         }
@@ -567,8 +570,9 @@ namespace SecretSanta.Features.Lobby
                 if (_selected == null || _selected.id != groupId) return; // switched group meanwhile
                 _savedItems = w?.items ?? new List<string>();
                 wishlistInput.text = string.Join("\n", _savedItems);
+                RefreshWishlistControls();
                 SetStatus(_savedItems.Count == 0
-                    ? "Add a few wishes, one per line, then save."
+                    ? $"Add at least {MinWishlistItems} wishes, one per line, then save."
                     : $"Wishlist loaded ({_savedItems.Count} items).", false);
             });
         }
@@ -581,10 +585,32 @@ namespace SecretSanta.Features.Lobby
                 .Distinct()
                 .ToList();
 
+        void RefreshWishlistControls()
+        {
+            var canEdit = _selected != null && _selected.status != GroupStatus.REVEALED;
+            var count = wishlistInput != null ? ParseWishlist().Count : 0;
+            if (saveWishlistButton != null)
+                saveWishlistButton.interactable = _busy == 0 && canEdit && count >= MinWishlistItems;
+            if (wishlistHintText != null)
+            {
+                if (!canEdit)
+                    wishlistHintText.text = _selected != null ? "Your wishlist is locked after the kickoff." : "";
+                else if (count < MinWishlistItems)
+                    wishlistHintText.text = $"Add at least {MinWishlistItems} wishes ({count}/{MinWishlistItems}). Your Santa unlocks them by playing the race!";
+                else
+                    wishlistHintText.text = $"{count} wishes ready — your Santa unlocks them by playing the race!";
+            }
+        }
+
         async void OnSaveWishlist()
         {
             if (_selected == null) return;
             var items = ParseWishlist();
+            if (items.Count < MinWishlistItems)
+            {
+                SetStatus($"Add at least {MinWishlistItems} wishes. Your Santa unlocks them by playing the race!", true);
+                return;
+            }
             if (items.Count > MaxWishlistItems)
             {
                 SetStatus($"Keep it to {MaxWishlistItems} items or fewer.", true);
@@ -603,6 +629,7 @@ namespace SecretSanta.Features.Lobby
             var w = await _api.SaveWishlistAsync(_selected.id, items);
             _savedItems = w?.items ?? items;
             wishlistInput.text = string.Join("\n", _savedItems);
+            RefreshWishlistControls();
             AnalyticsService.Track("wishlist_saved", _selected.id, new Dictionary<string, object> { { "items", _savedItems.Count } });
         }
 
@@ -870,7 +897,7 @@ namespace SecretSanta.Features.Lobby
             var idle = _busy == 0;
             foreach (var b in new[] { refreshButton, createButton, joinButton, giftIdeasButton })
                 if (b != null) b.interactable = idle;
-            saveWishlistButton.interactable = idle && _selected != null && _selected.status != GroupStatus.REVEALED;
+            RefreshWishlistControls();
             if (_selected != null) RefreshDrawControls(_selected);
             foreach (var b in _groupButtons) b.interactable = idle;
         }
