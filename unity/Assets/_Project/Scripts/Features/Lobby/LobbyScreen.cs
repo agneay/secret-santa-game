@@ -582,7 +582,7 @@ namespace SecretSanta.Features.Lobby
                 .Split('\n')
                 .Select(s => s.Trim())
                 .Where(s => s.Length > 0)
-                .Distinct()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
         void RefreshWishlistControls()

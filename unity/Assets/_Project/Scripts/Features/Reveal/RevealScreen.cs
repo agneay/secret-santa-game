@@ -44,6 +44,8 @@ namespace SecretSanta.Features.Reveal
         public Button giftIdeasButton;
         public Text giftIdeasText;
 
+        static readonly HashSet<string> UnwrappedGroupIds = new HashSet<string>();
+
         ISecretSantaApi _api;
         Group _group;
         Assignment _assignment;
@@ -82,6 +84,33 @@ namespace SecretSanta.Features.Reveal
             joinPartyButton.interactable = true;
 
             AnalyticsService.Track("reveal_opened", _group.id);
+
+            if (UnwrappedGroupIds.Contains(_group.id))
+                _ = LoadAlreadyUnwrappedAsync();
+        }
+
+        async Task LoadAlreadyUnwrappedAsync()
+        {
+            revealButton.interactable = false;
+            statusText.text = "Refreshing your giftee's wishlist…";
+            try
+            {
+                _assignment = await _api.MyAssignmentAsync(_group.id);
+                if (this == null || _assignment == null) return;
+                _revealed = true;
+                revealHeadingText.text = "You drew…";
+                receiverNameText.text = string.IsNullOrEmpty(_assignment.receiverName)
+                    ? _assignment.receiverId
+                    : _assignment.receiverName;
+                revealButton.gameObject.SetActive(false);
+                statusText.text = "That's who you're buying for. Shh, keep it secret! Now join everyone for the 60-second unwrapping race.";
+                await ShowGifteeAsync();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Reveal] refresh: " + e.Message);
+                if (revealButton != null) revealButton.interactable = true;
+            }
         }
 
         async void OnUnwrap()
@@ -102,6 +131,7 @@ namespace SecretSanta.Features.Reveal
                 }
 
                 _revealed = true;
+                UnwrappedGroupIds.Add(_group.id);
                 Action showMatch = () =>
                 {
                     revealHeadingText.text = "You drew…";
