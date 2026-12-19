@@ -19,12 +19,12 @@ A draw needs 3 players.
 3. **Join a group** with that ID as Judge 2 and Judge 3.
 4. Everyone writes a **wishlist** and presses **Save wishlist**. Only your Secret Santa will see
    it, and only after the kickoff.
-5. Judge 1 (the organiser) presses **Draw names**, then **Reveal in 1m**.
+5. Judge 1 (the organiser) presses **Draw names**, then **Kick off in 1 minute**.
 6. Wait about a minute. Every window switches to the kickoff by itself. **Open your envelope** to
    hear Santa announce who you drew.
-7. See your giftee's wishlist and press **Get gift ideas for {name}**.
-8. **Join live party**, press **Start round** and tap the present as fast as you can. Check the
-   **Leaderboard** afterwards.
+7. The envelope shows **1 wish** from your giftee's list. Press **Get gift ideas for {name}**.
+8. **Join live party**, press **Start round** and tap the present as fast as you can.
+   **Win the race to unlock the rest** of your giftee's wishlist, then check the **Leaderboard**.
 
 ## What to look for
 

@@ -34,12 +34,12 @@ fallback if the party misbehaves on the day.
 | 0:35 | **P1, P2** | **Join a group** → paste the ID → their names pop into O's lobby | "Friends join from anywhere, and every lobby updates live." |
 | 0:50 | **P1** | Wishlist → paste the wishes → **Save wishlist** | "Everyone writes a short wishlist. Only your Secret Santa will ever see it, and only after the kickoff." |
 | 1:10 | **O** | **Draw names** → "Names drawn and sealed" | "The draw makes one gift chain. Nobody draws themselves, and nobody knows who they're buying for yet, not even the organiser." |
-| 1:25 | **O** | **Reveal in 1m** → "Kickoff at …" | "Now the organiser sets the kickoff. Everyone finds out together, at the same moment, wherever they are." |
+| 1:25 | **O** | **Kick off in 1 minute** → "Kickoff at …" | "Now the organiser sets the kickoff. Everyone finds out together, at the same moment, wherever they are." |
 | 1:30 | Nobody | **The wait** (filler lines below) | About 60 seconds |
 | 2:30 | Nobody | Every screen switches to the kickoff by itself → P1 **opens the envelope** → **Santa: "Ho! Ho! Ho!… You drew… Prasanna!"** | Stay quiet while the voice plays. Then: "Each player hears only their own match." |
-| 2:50 | **P1** | Giftee's wishlist appears → **Get gift ideas for Prasanna** → 4–5 ideas, all under budget | "Now P1 can see Prasanna's wishlist, but Prasanna will never know who their Santa is. Stuck on what to buy? AI turns the wishlist into gift ideas that fit the budget." |
-| 3:20 | **P1, P2** | **Join live party** → **Start round** → tap the present as fast as possible | "Then everyone jumps into the unwrapping race: a live party in another AWS account and region, over WebSockets." |
-| 3:50 | **P1** | Round over → "Fastest Unwrapper!" → **Leaderboard** | "The winner gets bragging rights until gift day, and every round lands on the group leaderboard." |
+| 2:50 | **P1** | The envelope shows **1 wish** from Prasanna's list → **Get gift ideas for Prasanna** → 4–5 ideas, all under budget | "The envelope shows one of Prasanna's wishes, and Prasanna will never know who their Santa is. **Win the race to unlock the rest.** Stuck already? AI turns the wishlist into gift ideas that fit the budget." |
+| 3:20 | **P1, P2** | **Join live party** → **Start round** → tap the present as fast as possible | "So everyone jumps into the unwrapping race: a live party in another AWS account and region, over WebSockets." |
+| 3:50 | **P1** | Round over → "Fastest Unwrapper!" → the **rest of the giftee's wishlist unlocks** → **Leaderboard** | "The winner unlocks their giftee's whole wishlist, plus bragging rights until gift day. Every round lands on the group leaderboard." |
 | 4:05 | **N** | Architecture diagram | "Under the hood: four AWS accounts in three regions, talking only through IAM-signed calls, with no shared keys and everything in code. Secret Santa: The Game. Happy holidays!" |
 
 **Ending B (only if the party fails on the day):** at 3:20, P2 shows their own kickoff and voice
