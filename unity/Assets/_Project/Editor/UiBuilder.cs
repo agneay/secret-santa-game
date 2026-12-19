@@ -492,6 +492,7 @@ namespace SecretSanta.EditorTools
             layout.padding = new RectOffset(16, 16, 14, 14);
             ConfigureLayout(layout, spacing);
             content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            root.AddComponent<ScrollHints>(); // visible thumb + edge shadows, so you can tell it scrolls
             return (root, content);
         }
 

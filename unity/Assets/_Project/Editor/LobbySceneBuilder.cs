@@ -86,6 +86,7 @@ namespace SecretSanta.EditorTools
             scroll.movementType = ScrollRect.MovementType.Elastic;
             scroll.elasticity = 0.08f;
             scroll.scrollSensitivity = 40f;
+            body.AddComponent<ScrollHints>().chevron = true; // thumb, edge shadows and a "more below" chevron
 
             BuildGroupsCard(screen, content.transform);
             BuildDetailCard(screen, content.transform);
