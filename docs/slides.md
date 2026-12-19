@@ -1,6 +1,6 @@
 # Slides draft: Secret Santa: The Game
 
-6 slides, about 3 minutes without the live demo. Speaker notes under each.
+7 slides, about 3½ minutes without the live demo. Speaker notes under each.
 Use the SVG diagram (`images/secret_santa_unity_game_aws.svg`) so it stays sharp.
 
 ---
@@ -25,7 +25,23 @@ Visual: game title screen.
 Visual: a row of screenshots (lobby, wishlist, envelope, gift ideas, party).
 *Notes:* play the voice clip here: "Ho! Ho! Ho!… You drew… Prasanna!"
 
-## 4. Architecture
+## 4. Race for hints
+The kickoff doesn't hand you the whole wishlist. You race for it.
+
+| You… | You see |
+|---|---|
+| open your envelope | **1 wish**, so nobody buys blind |
+| play a round of the unwrapping race | **1 more wish** |
+| win a round (Fastest Unwrapper) | **all of them** |
+
+- Gift ideas use only the wishes you've unlocked, so racing makes the ideas better too.
+- Every wishlist has at least 3 different wishes, so every level unlocks something new.
+- Your giftee still never learns who their Santa is.
+Visual: the Reveal screen with locked wishes, then the same screen after a win with every wish open.
+*Notes:* "It turns the reveal into a reason to play: the faster you unwrap, the better you know
+what to buy."
+
+## 5. Architecture
 - 4 AWS accounts in 3 regions: host (us-east-1), game delivery (us-east-1), party (ap-south-1),
   AI (ap-southeast-2).
 - Cognito + AppSync + DynamoDB · EventBridge Scheduler + Step Functions · Polly + S3 ·
@@ -34,7 +50,7 @@ Visual: architecture diagram (full slide).
 *Notes:* "The kickoff starts itself: a scheduler starts a workflow that records every voice line in
 parallel, opens the party in another account and hands out private tickets."
 
-## 5. Security and privacy
+## 6. Security and privacy
 - **Private by design:** you can read only your own match. Your Santa sees your wishlist after the
   kickoff, and you never learn who they are. The full pairing table never leaves the server.
 - **No shared keys:** accounts talk only through IAM-signed calls (SigV4); secrets live in
@@ -44,7 +60,7 @@ parallel, opens the party in another account and hands out private tickets."
   keep personal details out of wishlists.
 - **Protected delivery:** CloudFront with WAF; one-time, short-lived party tickets.
 
-## 6. What's next
+## 7. What's next
 - **Public groups:** join an open Secret Santa with people you don't know yet, matched by
   **budget and country**. No addresses are ever shared; gifts go through in-game wishlists and
   gift ideas.
