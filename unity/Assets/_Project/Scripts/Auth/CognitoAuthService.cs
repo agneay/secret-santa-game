@@ -43,7 +43,7 @@ namespace SecretSanta.Auth
 
             return (bool?)body["UserConfirmed"] == true
                 ? AuthResult.Ok("Account created. You can sign in now.")
-                : AuthResult.Confirm("We emailed you a code. Enter it to confirm your account.");
+                : AuthResult.Confirm("We emailed you a code (it can take a minute). Not there? Check Spam or Promotions for no-reply@verificationemail.com.");
         }
 
         public async Task<AuthResult> ConfirmSignUpAsync(string email, string code)
@@ -64,7 +64,7 @@ namespace SecretSanta.Auth
                 ["ClientId"] = _config.cognitoAppClientId,
                 ["Username"] = email
             });
-            return error ?? AuthResult.Confirm("A new code is on its way.");
+            return error ?? AuthResult.Confirm("A new code is on its way. It can take a minute, so check Spam or Promotions too.");
         }
 
         public async Task<AuthResult> SignInAsync(string email, string password)
@@ -175,7 +175,7 @@ namespace SecretSanta.Auth
             var message = (string)json["message"] ?? (string)json["Message"] ?? type;
 
             if (type == "UserNotConfirmedException")
-                return AuthResult.Confirm("Confirm your account with the emailed code first.");
+                return AuthResult.Confirm("Confirm your account with the emailed code first. Not there? Check Spam or Promotions, or press Resend.");
             if (message.Contains("USER_PASSWORD_AUTH"))
                 return AuthResult.Fail("The Cognito app client must allow USER_PASSWORD_AUTH (ask Agneay).");
             if (message.Contains("SECRET_HASH"))
