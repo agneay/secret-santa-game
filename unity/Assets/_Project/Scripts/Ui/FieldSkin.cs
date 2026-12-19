@@ -51,6 +51,13 @@ namespace SecretSanta.Ui
             r.anchorMax = Vector2.one;
             r.offsetMin = r.offsetMax = Vector2.zero;
 
+            // one-line fields: text and placeholder sit in the middle of the box, not at its top
+            if (field.lineType == InputField.LineType.SingleLine)
+            {
+                if (field.textComponent != null) field.textComponent.alignment = TextAnchor.MiddleLeft;
+                if (field.placeholder is Text single) single.alignment = TextAnchor.MiddleLeft;
+            }
+
             if (field.textComponent != null)
             {
                 field.textComponent.font = UiFonts.Body;

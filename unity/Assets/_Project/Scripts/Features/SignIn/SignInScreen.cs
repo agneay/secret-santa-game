@@ -81,6 +81,8 @@ namespace SecretSanta.Features.SignIn
             modeText.text = _auth.IsMock
                 ? "Mock sign-in (fill in AwsConfigLocal to use Cognito)"
                 : $"Cognito · {config.region}";
+            // a developer label: players on the live site don't need to see it
+            modeText.gameObject.SetActive(Application.isEditor || _auth.IsMock);
 
             signInButton.onClick.AddListener(OnSignIn);
             signUpButton.onClick.AddListener(OnSignUp);

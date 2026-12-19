@@ -202,9 +202,16 @@ namespace SecretSanta.EditorTools
             var layout = go.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(padding, padding, padding, padding);
             ConfigureLayout(layout, spacing);
-            AddSnowCap(go.transform);
+            if (IsTopLevelCard(parent)) AddSnowCap(go.transform);
             return go;
         }
+
+        /// <summary>Snow only settles on the outer cards; a panel inside a card stays clean.</summary>
+        static bool IsTopLevelCard(Transform parent) =>
+            parent.GetComponentInParent<GlassPanel>(true) == null &&
+            parent.GetComponentInParent<IceGlassCard>(true) == null;
+
+
 
         /// <summary>A drift of snow (with icicles) sitting on the top edge of a panel.</summary>
         public static SnowCap AddSnowCap(Transform panel)

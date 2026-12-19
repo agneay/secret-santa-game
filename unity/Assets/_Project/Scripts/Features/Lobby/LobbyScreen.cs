@@ -109,6 +109,7 @@ namespace SecretSanta.Features.Lobby
 
             userText.text = $"{AuthSession.Email}";
             modeText.text = _api.IsMock ? "Mock backend (fill in AwsConfigLocal to use AppSync)" : "AppSync";
+            modeText.gameObject.SetActive(Application.isEditor || _api.IsMock); // developer label only
             groupButtonTemplate.gameObject.SetActive(false);
             _noGroupsDefault = noGroupsText.text;
             if (groupSearchInput != null) groupSearchInput.onValueChanged.AddListener(_ => OnSearchChanged());

@@ -38,6 +38,8 @@ namespace SecretSanta.Features.Party
         float _tapTimer;
         bool _recordedFinish;
 
+        bool _partyClosed;
+
         async void Awake()
         {
             _api = Services.Api;
@@ -69,8 +71,9 @@ namespace SecretSanta.Features.Party
                 var ticket = await _api.MyPartyTicketAsync(_group.id);
                 if (ticket == null)
                 {
+                    _partyClosed = true;
                     statusText.text = "Party hasn't opened yet. Wait for reveal night!";
-                    timerText.text = "Waiting for Party";
+                    timerText.text = "The party opens on reveal night";
                     return;
                 }
                 AnalyticsService.Track("party_joined", _group.id);
@@ -82,7 +85,10 @@ namespace SecretSanta.Features.Party
             }
             catch (Exception e)
             {
-                statusText.text = "Failed to join party: " + e.Message;
+                Debug.LogWarning("[Party] join failed: " + e);
+                _partyClosed = true;
+                timerText.text = "Couldn't join the party";
+                statusText.text = "Couldn't reach the party. Go back to the lobby and try again.";
             }
         }
 
@@ -90,7 +96,7 @@ namespace SecretSanta.Features.Party
 
         void Update()
         {
-            if (_client == null) return;
+            if (_client == null || _partyClosed) return;
             _client.TickCountdownTransition();
             UpdateTimerLabel();
 

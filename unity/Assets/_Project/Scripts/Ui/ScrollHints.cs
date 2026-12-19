@@ -78,6 +78,17 @@ namespace SecretSanta.Ui
             var view = _scroll.viewport.rect.height;
             var content = _scroll.content.rect.height;
             var scrollable = content > view + 2f;
+
+            // nothing to scroll: lock it (no rubber-band dragging of a single item), and snap to the top
+            if (_scroll.vertical != scrollable)
+            {
+                _scroll.vertical = scrollable;
+                if (!scrollable)
+                {
+                    _scroll.StopMovement();
+                    _scroll.verticalNormalizedPosition = 1f;
+                }
+            }
             var pos = Mathf.Clamp01(_scroll.verticalNormalizedPosition); // 1 = top, 0 = bottom
             var dt = Time.unscaledDeltaTime;
 

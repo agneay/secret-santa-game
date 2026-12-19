@@ -30,19 +30,39 @@ namespace SecretSanta.Dev
         };
 
         string _folder;
+        bool _hadMock, _hadBackground;
+
+        /// <summary>Set by the editor menu Secret Santa > Dev > UI Snapshots (Play mode).</summary>
+        public const string EditorFlag = "SecretSanta.UiSnapshots";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Boot()
         {
             var args = Environment.GetCommandLineArgs();
             var i = Array.IndexOf(args, "-uiSnapshots");
-            if (i < 0) return;
-            var folder = i + 1 < args.Length ? args[i + 1] : Path.Combine(Application.dataPath, "../Snapshots");
+            string folder = null;
+            if (i >= 0) folder = i + 1 < args.Length ? args[i + 1] : Path.Combine(Application.dataPath, "../Snapshots");
+#if UNITY_EDITOR
+            if (folder == null && UnityEditor.SessionState.GetBool(EditorFlag, false))
+            {
+                UnityEditor.SessionState.SetBool(EditorFlag, false); // one run per menu click
+                folder = Path.GetFullPath(Path.Combine(Application.dataPath, "../Snapshots"));
+            }
+#endif
+            if (folder == null) return;
 
-            AwsConfigProvider.Current.useMockBackend = true; // never touch a real backend from here
+            var config = AwsConfigProvider.Current;
+            var hadMock = config.useMockBackend;
+            config.useMockBackend = true; // never touch a real backend from here (restored in OnDestroy)
+            AuthSession.Clear();
+            var hadBackground = Application.runInBackground;
+            Application.runInBackground = true; // keep playing while the editor window isn't focused (restored in OnDestroy)
             var go = new GameObject("UiSnapshotRunner");
             DontDestroyOnLoad(go);
-            go.AddComponent<UiSnapshotRunner>()._folder = folder;
+            var runner = go.AddComponent<UiSnapshotRunner>();
+            runner._folder = folder;
+            runner._hadMock = hadMock;
+            runner._hadBackground = hadBackground;
         }
 
         IEnumerator Start()
@@ -87,7 +107,20 @@ namespace SecretSanta.Dev
             yield return CaptureAll("5-party");
 
             Debug.Log("[Snapshots] Done.");
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
             Application.Quit();
+#endif
+        }
+
+        void OnDestroy()
+        {
+            // in the editor the config is an asset: put the real setting back
+            var config = AwsConfigProvider.Current;
+            if (config != null) config.useMockBackend = _hadMock;
+            Application.runInBackground = _hadBackground;
+            AuthSession.Clear();
         }
 
         static IEnumerator Settle(float seconds)

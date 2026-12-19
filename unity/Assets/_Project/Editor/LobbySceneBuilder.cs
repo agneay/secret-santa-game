@@ -181,7 +181,8 @@ namespace SecretSanta.EditorTools
         static void BuildGroupsCard(LobbyScreen screen, Transform parent)
         {
             var card = CardPanel("GroupsCard", parent, padding: 28, spacing: 14);
-            Layout(card, preferredWidth: 620, flexibleWidth: 0, flexibleHeight: 1);
+            // a hair of flexible width: next to the group card it stays 620 wide, stacked on a phone it fills the row
+            Layout(card, preferredWidth: 620, flexibleWidth: 0.001f, flexibleHeight: 1);
             Entrance(card, UiEntrance.Mode.Self, 0.08f);
 
             var header = Row("Header", card.transform, 420f, 12);
@@ -195,7 +196,8 @@ namespace SecretSanta.EditorTools
             Layout(screen.groupSearchInput.gameObject, preferredHeight: 60);
 
             var (list, content) = ScrollList("GroupList", card.transform);
-            Layout(list, flexibleHeight: 1, minHeight: 220);
+            // sized for a few groups (it scrolls for more), so Create and Join stay in view
+            Layout(list, preferredHeight: 250, flexibleHeight: 0, minHeight: 150);
             screen.groupListContent = content;
             screen.noGroupsText = Label("NoGroups", content, "No groups yet. Create one, or join with an ID.", 22,
                 FontStyle.Italic);
@@ -212,7 +214,7 @@ namespace SecretSanta.EditorTools
             Heading("CreateHeading", card.transform, "Create a group", 28);
             screen.createNameInput = Input("GroupName", card.transform, "Group name, e.g. Family 2026");
             var row = Row("BudgetRow", card.transform, 520f, 12);
-            screen.createBudgetInput = Input("Budget", row.transform, "Budget, e.g. 1000", InputField.ContentType.IntegerNumber);
+            screen.createBudgetInput = Input("Budget", row.transform, "Budget", InputField.ContentType.IntegerNumber);
             Layout(screen.createBudgetInput.gameObject, flexibleWidth: 1.5f);
             screen.createCurrencyInput = Input("Currency", row.transform, "INR");
             screen.createCurrencyInput.characterLimit = 3;
@@ -222,7 +224,7 @@ namespace SecretSanta.EditorTools
 
             Heading("JoinHeading", card.transform, "Join a group", 28);
             var joinRow = Row("JoinRow", card.transform, 460f, 12);
-            screen.joinIdInput = Input("GroupId", joinRow.transform, "Group ID from a friend");
+            screen.joinIdInput = Input("GroupId", joinRow.transform, "Invite ID");
             screen.joinButton = Btn("Join", joinRow.transform, "Join", 170, ButtonLook.Ice);
         }
 
