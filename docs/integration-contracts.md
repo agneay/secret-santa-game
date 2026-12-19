@@ -53,10 +53,10 @@ type Query {
   myGroups: [Group!]!
   myWishlist(groupId: ID!): Wishlist
   myAssignment(groupId: ID!): Assignment
-  myGifteeWishlist(groupId: ID!): Wishlist     # the wishlist of the person you're buying for; only when REVEALED
+  myGifteeWishlist(groupId: ID!): GifteeWishlist  # the person you're buying for: only when REVEALED, only the wishes you unlocked
   myPartyTicket(groupId: ID!): PartyTicket     # null until the party opens
   myVoiceLine(groupId: ID!): VoiceLine         # only when status is REVEALED; resolver calls POST /voice (account D)
-  giftIdeas(groupId: ID!): [String!]!          # ideas for your giftee, only when REVEALED; resolver calls the AI API (account D)
+  giftIdeas(groupId: ID!): [String!]!          # ideas for your giftee from your unlocked wishes, only when REVEALED; resolver calls the AI API (account D)
   leaderboard(groupId: ID!): [LeaderboardEntry!]!  # members only; resolver calls GET /leaderboard (account C)
 }
 
@@ -95,7 +95,13 @@ input PartyTicketInput {
   the group is `REVEALED`, through `myGifteeWishlist`. Nobody else can read it, and the owner
   never learns who their Santa is. Wishlists can't be edited after the kickoff, so the Santa sees
   the final list.
-- `giftIdeas` is for the caller's giftee: it sends the giftee's wishlist and the group budget to
+- **Race for hints.** The Santa sees only the wishes they unlocked in the party, in the giftee's
+  own order: `KICKOFF` the first wish (everyone, so nobody buys blind), `PLAYED` the first 2
+  (played at least one round), `FASTEST` all of them (won a round: the `fast-unwrapper` badge).
+  `GifteeWishlist` = `{ userId, groupId, items, lockedCount, unlockedBy, updatedAt }`. It is
+  worked out from `GET /leaderboard` on every call, so it goes up as soon as a round's results
+  are in; if account C can't be reached it falls back to `KICKOFF` rather than failing.
+- `giftIdeas` is for the caller's giftee: it sends the giftee's unlocked wishes and the group budget to
   `POST /ideas`, and only when the group is `REVEALED` (`NotRevealed` error before that,
   `NoAssignment` if the caller has nobody to buy for). The AI API sees the list, never names.
 - An assignment is readable only by its giver.

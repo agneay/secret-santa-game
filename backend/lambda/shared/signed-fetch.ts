@@ -77,3 +77,37 @@ export async function signedGetJson<T>(url: string, timeoutMs = 8000): Promise<{
   const body = response.ok ? ((await response.json()) as T) : undefined;
   return { status: response.status, body };
 }
+
+/**
+ * Invokes a Lambda function in this account and Region (lambda:InvokeFunction, SigV4 with this
+ * Lambda's role). A function error comes back as a GameError with the function's own message.
+ */
+export async function invokeFunctionJson<T>(functionName: string, payload: unknown, timeoutMs = 10000): Promise<T> {
+  const region = process.env.AWS_REGION ?? 'us-east-1';
+  const hostname = `lambda.${region}.amazonaws.com`;
+  const path = `/2015-03-31/functions/${functionName}/invocations`;
+  const body = JSON.stringify(payload);
+  const signed = await signerFor(region).sign({
+    method: 'POST',
+    protocol: 'https:',
+    hostname,
+    path,
+    headers: { host: hostname, 'content-type': 'application/json' },
+    body,
+  });
+  const { host: _host, ...headers } = signed.headers as Record<string, string>;
+  void _host;
+
+  const response = await fetch(`https://${hostname}${path}`, { method: 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs) });
+  const text = await response.text();
+  if (!response.ok) {
+    console.error(JSON.stringify({ event: 'invoke_error', status: response.status }));
+    throw new GameError('Something went wrong. Try again in a moment.', 'UpstreamError');
+  }
+  const result = text ? JSON.parse(text) : null;
+  if (response.headers.get('x-amz-function-error')) {
+    const e = result as { errorType?: string; errorMessage?: string } | null;
+    throw new GameError(e?.errorMessage ?? 'Something went wrong.', e?.errorType ?? 'UpstreamError');
+  }
+  return result as T;
+}

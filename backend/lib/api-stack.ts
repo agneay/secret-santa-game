@@ -161,7 +161,6 @@ export class ApiStack extends Stack {
       api, name: 'getOwnAssignment', dataSource: assignmentsDs, runtime: js,
       code: Code.fromAsset(path.join(RESOLVERS, 'functions', 'getOwnItem.js')),
     });
-    const getGifteeWishlist = fn('getGifteeWishlist', wishlistsDs);
     const getOwnTicket = new AppsyncFunction(this, 'FnGetOwnTicket', {
       api, name: 'getOwnTicket', dataSource: ticketsDs, runtime: js,
       code: Code.fromAsset(path.join(RESOLVERS, 'functions', 'getOwnItem.js')),
@@ -187,11 +186,6 @@ export class ApiStack extends Stack {
     pipeline('Query', 'myGroups', [myGroupIds, batchGetGroups]);
     pipeline('Query', 'myWishlist', [getOwnWishlist], { ownerKey: 'userId' });
     pipeline('Query', 'myAssignment', [getOwnAssignment], { ownerKey: 'giverId' });
-    // The giver reads their giftee's wishlist, only after the kickoff. getOwnAssignment uses the caller's own ID.
-    pipeline('Query', 'myGifteeWishlist', [getGroup, getOwnAssignment, getGifteeWishlist], {
-      ownerKey: 'giverId',
-      allowedStatus: ['REVEALED'],
-    });
     pipeline('Query', 'myPartyTicket', [getOwnTicket], { ownerKey: 'userId' });
     unit('Group', 'members', membersDs, 'groupMembers.js');
 
@@ -259,6 +253,10 @@ export class ApiStack extends Stack {
     tables.assignments.grantReadData(voiceLineFn);
 
     tables.members.grantReadData(leaderboardFn);
+    tables.wishlists.grantReadData(leaderboardFn);
+    // Gift ideas use only the wishes the caller unlocked, which only the leaderboard function can work out.
+    leaderboardFn.grantInvoke(giftIdeasFn);
+    giftIdeasFn.addEnvironment('LEADERBOARD_FUNCTION_NAME', leaderboardFn.functionName);
 
     // Calling Deeraj's function URLs needs permission on both sides: here, and in his
     // resource policy in account D (he allows the role ARNs printed below).
@@ -306,7 +304,14 @@ export class ApiStack extends Stack {
     lambdaResolver('Mutation', 'dropOut', api.addLambdaDataSource('DropoutLambda', dropoutFn));
     lambdaResolver('Query', 'giftIdeas', api.addLambdaDataSource('GiftIdeasLambda', giftIdeasFn));
     lambdaResolver('Query', 'myVoiceLine', api.addLambdaDataSource('VoiceLineLambda', voiceLineFn));
-    lambdaResolver('Query', 'leaderboard', api.addLambdaDataSource('LeaderboardLambda', leaderboardFn));
+    const leaderboardDs = api.addLambdaDataSource('LeaderboardLambda', leaderboardFn);
+    lambdaResolver('Query', 'leaderboard', leaderboardDs);
+    // The giver reads their giftee's wishlist, only after the kickoff, and only the wishes they
+    // unlocked in the party. getOwnAssignment uses the caller's own ID.
+    pipeline('Query', 'myGifteeWishlist', [getGroup, getOwnAssignment, fn('getGifteeWishlist', leaderboardDs)], {
+      ownerKey: 'giverId',
+      allowedStatus: ['REVEALED'],
+    });
 
     // ---------- Alarms ----------
     const alarmTopic = config.alarmEmail ? new Topic(this, 'Alarms') : undefined;
