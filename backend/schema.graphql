@@ -88,7 +88,7 @@ type Mutation {
   joinGroup(groupId: ID!): Group!
   setOffLimits(groupId: ID!, pairs: [PairInput!]!): Group!     # organiser only, status OPEN
   setRevealAt(groupId: ID!, revealAt: AWSDateTime!): Group!     # organiser only, before REVEALED
-  saveWishlist(groupId: ID!, items: [String!]!): Wishlist!
+  saveWishlist(groupId: ID!, items: [String!]!): Wishlist!   # 3 to 20 different wishes (WishlistTooShort below 3)
   runDraw(groupId: ID!): Group!                                 # organiser only
   dropOut(groupId: ID!): Group!                                 # see "Dropping out" in the contract
   setAvatar(groupId: ID!, avatarKey: String!): Group!          # members only; preset keys, see "Avatars" in the contract
