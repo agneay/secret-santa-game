@@ -29,7 +29,9 @@ namespace SecretSanta.Ui
         public static void Copy(string text)
         {
             if (string.IsNullOrEmpty(text)) return;
+#if !UNITY_WEBGL || UNITY_EDITOR
             GUIUtility.systemCopyBuffer = text;
+#endif
         }
     }
 }

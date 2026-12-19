@@ -20,6 +20,7 @@ All background music tracks were downloaded from [Pixabay](https://pixabay.com/m
 
 - `Assets/_Project/Art/Characters/Elf.glb` — Kenney Holiday Kit / 3D character asset (CC0 1.0 Universal, unused in current scenes; kept for reference)
 - `Assets/_Project/Art/Backgrounds/WinterWorkshop.png` & `Assets/_Project/Resources/*.png` — Custom/generated project art
+- `Assets/_Project/Resources/Avatars/{elf,reindeer,snowman,santa,penguin,gingerbread}.png` — Custom/AI-generated project avatar icons (Gemini / project-owned)
 - `WinterSprites.cs` — Procedurally generated at runtime in C# (no external assets)
 
 ## Fonts (`Assets/_Project/Resources/Fonts/`)
