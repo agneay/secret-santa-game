@@ -161,6 +161,7 @@ export class ApiStack extends Stack {
       api, name: 'getOwnAssignment', dataSource: assignmentsDs, runtime: js,
       code: Code.fromAsset(path.join(RESOLVERS, 'functions', 'getOwnItem.js')),
     });
+    const getGifteeWishlist = fn('getGifteeWishlist', wishlistsDs);
     const getOwnTicket = new AppsyncFunction(this, 'FnGetOwnTicket', {
       api, name: 'getOwnTicket', dataSource: ticketsDs, runtime: js,
       code: Code.fromAsset(path.join(RESOLVERS, 'functions', 'getOwnItem.js')),
@@ -186,6 +187,11 @@ export class ApiStack extends Stack {
     pipeline('Query', 'myGroups', [myGroupIds, batchGetGroups]);
     pipeline('Query', 'myWishlist', [getOwnWishlist], { ownerKey: 'userId' });
     pipeline('Query', 'myAssignment', [getOwnAssignment], { ownerKey: 'giverId' });
+    // The giver reads their giftee's wishlist, only after the kickoff. getOwnAssignment uses the caller's own ID.
+    pipeline('Query', 'myGifteeWishlist', [getGroup, getOwnAssignment, getGifteeWishlist], {
+      ownerKey: 'giverId',
+      allowedStatus: ['REVEALED'],
+    });
     pipeline('Query', 'myPartyTicket', [getOwnTicket], { ownerKey: 'userId' });
     unit('Group', 'members', membersDs, 'groupMembers.js');
 
@@ -247,6 +253,7 @@ export class ApiStack extends Stack {
     tables.groups.grantReadData(giftIdeasFn);
     tables.members.grantReadData(giftIdeasFn);
     tables.wishlists.grantReadData(giftIdeasFn);
+    tables.assignments.grantReadData(giftIdeasFn);
 
     tables.groups.grantReadData(voiceLineFn);
     tables.assignments.grantReadData(voiceLineFn);

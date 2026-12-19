@@ -53,9 +53,10 @@ type Query {
   myGroups: [Group!]!
   myWishlist(groupId: ID!): Wishlist
   myAssignment(groupId: ID!): Assignment
+  myGifteeWishlist(groupId: ID!): Wishlist     # the wishlist of the person you're buying for; only when REVEALED
   myPartyTicket(groupId: ID!): PartyTicket     # null until the party opens
   myVoiceLine(groupId: ID!): VoiceLine         # only when status is REVEALED; resolver calls POST /voice (account D)
-  giftIdeas(groupId: ID!): [String!]!          # resolver calls the AI API (account D)
+  giftIdeas(groupId: ID!): [String!]!          # ideas for your giftee, only when REVEALED; resolver calls the AI API (account D)
   leaderboard(groupId: ID!): [LeaderboardEntry!]!  # members only; resolver calls GET /leaderboard (account C)
 }
 
@@ -90,7 +91,13 @@ input PartyTicketInput {
 
 ### Auth rules
 
-- A wishlist is readable only by its owner.
+- A wishlist is readable by its owner, and by the one player buying for them (their Santa) once
+  the group is `REVEALED`, through `myGifteeWishlist`. Nobody else can read it, and the owner
+  never learns who their Santa is. Wishlists can't be edited after the kickoff, so the Santa sees
+  the final list.
+- `giftIdeas` is for the caller's giftee: it sends the giftee's wishlist and the group budget to
+  `POST /ideas`, and only when the group is `REVEALED` (`NotRevealed` error before that,
+  `NoAssignment` if the caller has nobody to buy for). The AI API sees the list, never names.
 - An assignment is readable only by its giver.
 - A party ticket and a voice line are readable only by the player they belong to.
 - `setOffLimits`, `setRevealAt` and `runDraw` are allowed only for the organiser.
