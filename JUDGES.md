@@ -11,13 +11,10 @@ time with Santa announcing their match, then race each other in a live unwrappin
 
 ## Try it in 5 minutes
 
-A draw needs 3 players, so use **Judge 1, Judge 2 and Judge 3** in three separate browser
-windows (use a different Chrome profile, or a normal window plus two Incognito/Guest windows, so
-each stays signed in on its own).
+A draw needs 3 players.
 
-1. **Sign in** as Judge 1, Judge 2 and Judge 3, one per window. The emails and passwords are in
-   our **submission form**; we never publish them in this repo. The accounts are ready to use, with
-   no email code needed.
+1. **Sign in** with Judge 1, Judge 2 and Judge 3 (from the submission form) in three browser
+   windows or profiles. They're ready to use, with no email code.
 2. **Create a group** (any name, a budget) as Judge 1. Copy the group ID.
 3. **Join a group** with that ID as Judge 2 and Judge 3.
 4. Everyone writes a **wishlist** and presses **Save wishlist**. Only your Secret Santa will see
