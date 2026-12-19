@@ -35,6 +35,19 @@ type Pair @aws_cognito_user_pools @aws_iam {
 }
 
 type Wishlist   { userId: ID!, groupId: ID!, items: [String!]!, updatedAt: AWSDateTime! }   # owner-only
+# Your giftee's wishlist, with only the wishes you unlocked in the party ("race for hints"):
+#   KICKOFF  first wish      everyone, from the kickoff
+#   PLAYED   first 2 wishes  you played at least one round
+#   FASTEST  every wish      you won a round (Fastest Unwrapper)
+enum UnlockLevel { KICKOFF PLAYED FASTEST }
+type GifteeWishlist {
+  userId: ID!
+  groupId: ID!
+  items: [String!]!          # the unlocked wishes, in the giftee's own order
+  lockedCount: Int!          # how many more are still hidden
+  unlockedBy: UnlockLevel!
+  updatedAt: AWSDateTime!
+}
 type Assignment { groupId: ID!, giverId: ID!, receiverId: ID!, receiverName: String! }      # giver-only
 
 # One per player, written by the reveal workflow when the party opens. Owner-only.
@@ -63,10 +76,10 @@ type Query {
   myGroups: [Group!]!
   myWishlist(groupId: ID!): Wishlist
   myAssignment(groupId: ID!): Assignment
-  myGifteeWishlist(groupId: ID!): Wishlist     # the wishlist of the person you're buying for; only when REVEALED
+  myGifteeWishlist(groupId: ID!): GifteeWishlist  # the person you're buying for: only when REVEALED, only the wishes you unlocked
   myPartyTicket(groupId: ID!): PartyTicket     # null until the party opens
   myVoiceLine(groupId: ID!): VoiceLine         # only when status is REVEALED; resolver calls POST /voice (account D)
-  giftIdeas(groupId: ID!): [String!]!          # ideas for your giftee, only when REVEALED; resolver calls the AI API (account D)
+  giftIdeas(groupId: ID!): [String!]!          # ideas for your giftee from your unlocked wishes, only when REVEALED; resolver calls the AI API (account D)
   leaderboard(groupId: ID!): [LeaderboardEntry!]!  # members only; resolver calls GET /leaderboard (account C)
 }
 

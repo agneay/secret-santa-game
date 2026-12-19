@@ -1,6 +1,7 @@
-// Pipeline function for myGifteeWishlist (Wishlists table). The previous step loaded the
-// caller's own assignment (giverId = caller), so the only wishlist anyone can read here is
-// the one of the person they're buying for. No assignment means nothing to show.
+// Pipeline function for myGifteeWishlist (leaderboard Lambda). The previous steps checked the
+// kickoff (REVEALED) and loaded the caller's own assignment (giverId = caller), so the only
+// wishlist anyone can read here is the one of the person they're buying for, and only the
+// wishes they unlocked in the party. No assignment means nothing to show.
 import { util, runtime } from '@aws-appsync/utils';
 
 export function request(ctx) {
@@ -9,9 +10,13 @@ export function request(ctx) {
     runtime.earlyReturn(null);
   }
   return {
-    operation: 'GetItem',
-    key: util.dynamodb.toMapValues({ groupId: ctx.args.groupId, userId: assignment.receiverId }),
-    consistentRead: true,
+    operation: 'Invoke',
+    payload: {
+      action: 'unlockedWishes',
+      groupId: ctx.args.groupId,
+      santaId: ctx.identity.sub,
+      gifteeId: assignment.receiverId,
+    },
   };
 }
 
