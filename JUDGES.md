@@ -24,7 +24,7 @@ A draw needs 3 players.
    hear Santa announce who you drew.
 7. The envelope shows **1 wish** from your giftee's list. Press **Get gift ideas for {name}**.
 8. **Join live party**, press **Start round** and tap the present as fast as you can.
-   **Win the race to unlock the rest** of your giftee's wishlist, then check the **Leaderboard**.
+   Play to unlock one more wish; win to unlock all of them. Then check the **Leaderboard**.
 
 ## What to look for
 

@@ -37,9 +37,9 @@ fallback if the party misbehaves on the day.
 | 1:25 | **O** | **Kick off in 1 minute** → "Kickoff at …" | "Now the organiser sets the kickoff. Everyone finds out together, at the same moment, wherever they are." |
 | 1:30 | Nobody | **The wait** (filler lines below) | About 60 seconds |
 | 2:30 | Nobody | Every screen switches to the kickoff by itself → P1 **opens the envelope** → **Santa: "Ho! Ho! Ho!… You drew… Prasanna!"** | Stay quiet while the voice plays. Then: "Each player hears only their own match." |
-| 2:50 | **P1** | The envelope shows **1 wish** from Prasanna's list → **Get gift ideas for Prasanna** → 4–5 ideas, all under budget | "The envelope shows one of Prasanna's wishes, and Prasanna will never know who their Santa is. **Win the race to unlock the rest.** Stuck already? AI turns the wishlist into gift ideas that fit the budget." |
+| 2:50 | **P1** | The envelope shows **1 wish** from Prasanna's list → **Get gift ideas for Prasanna** → 4–5 ideas, all under budget | "The envelope shows one of Prasanna's wishes, and Prasanna will never know who their Santa is. **Play the race to unlock one more wish; win to unlock all of them.** Stuck already? AI turns the wishlist into gift ideas that fit the budget." |
 | 3:20 | **P1, P2** | **Join live party** → **Start round** → tap the present as fast as possible | "So everyone jumps into the unwrapping race: a live party in another AWS account and region, over WebSockets." |
-| 3:50 | **P1** | Round over → "Fastest Unwrapper!" → the **rest of the giftee's wishlist unlocks** → **Leaderboard** | "The winner unlocks their giftee's whole wishlist, plus bragging rights until gift day. Every round lands on the group leaderboard." |
+| 3:50 | **P1** | Round over → "Fastest Unwrapper!" → everyone who played gets **one more wish**; the winner unlocks **all of them** → **Leaderboard** | "Everyone who played unlocks one more wish, and the winner unlocks the whole list, plus bragging rights until gift day. Every round lands on the group leaderboard." |
 | 4:05 | **N** | Architecture diagram | "Under the hood: four AWS accounts in three regions, talking only through IAM-signed calls, with no shared keys and everything in code. Secret Santa: The Game. Happy holidays!" |
 
 **Ending B (only if the party fails on the day):** at 3:20, P2 shows their own kickoff and voice
