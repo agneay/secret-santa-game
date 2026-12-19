@@ -1,3 +1,7 @@
+using SecretSanta.Net.GraphQL;
+using System.Threading.Tasks;
+using System.Linq;
+using System.Collections.Generic;
 using System;
 using System.Collections;
 using SecretSanta.Analytics;
@@ -33,6 +37,13 @@ namespace SecretSanta.Features.Reveal
         public Button backToLobbyButton;
         public IceBurstTransition iceBurst;
 
+        [Header("Your giftee (after the unwrap)")]
+        public GameObject gifteePanel;
+        public Text gifteeHeadingText;
+        public Text gifteeWishlistText;
+        public Button giftIdeasButton;
+        public Text giftIdeasText;
+
         ISecretSantaApi _api;
         Group _group;
         Assignment _assignment;
@@ -61,6 +72,8 @@ namespace SecretSanta.Features.Reveal
             statusText.text = "";
 
             revealButton.onClick.AddListener(OnUnwrap);
+            if (giftIdeasButton != null) giftIdeasButton.onClick.AddListener(OnGiftIdeas);
+            if (gifteePanel != null) gifteePanel.SetActive(false);
             replayVoiceButton.onClick.AddListener(PlayVoiceClip);
             joinPartyButton.onClick.AddListener(OnJoinParty);
             backToLobbyButton.onClick.AddListener(() => SnowSwirl.LoadScene(LobbyScreen.SceneName));
@@ -96,6 +109,7 @@ namespace SecretSanta.Features.Reveal
                         ? _assignment.receiverId
                         : _assignment.receiverName;
                     revealButton.gameObject.SetActive(false);
+                    _ = ShowGifteeAsync();
                     statusText.text = "That's who you're buying for. Shh, keep it secret! Now join everyone for the 60-second unwrapping race.";
                 };
 
@@ -124,6 +138,61 @@ namespace SecretSanta.Features.Reveal
             {
                 statusText.text = "Could not load reveal: " + e.Message;
                 revealButton.interactable = true;
+            }
+        }
+
+        // ---------- your giftee: wishlist and gift ideas (#46) ----------
+
+        string GifteeName => string.IsNullOrEmpty(_assignment?.receiverName) ? "your giftee" : _assignment.receiverName;
+
+        async Task ShowGifteeAsync()
+        {
+            if (gifteePanel == null || _assignment == null) return;
+            gifteePanel.SetActive(true);
+            if (gifteeHeadingText != null) gifteeHeadingText.text = $"What {GifteeName} is wishing for";
+            if (gifteeWishlistText != null) gifteeWishlistText.text = "Opening their wishlist…";
+            if (giftIdeasText != null) giftIdeasText.text = "";
+            try
+            {
+                var wishlist = await _api.MyGifteeWishlistAsync(_group.id);
+                if (this == null || gifteeWishlistText == null) return;
+                var items = wishlist?.items ?? new List<string>();
+                gifteeWishlistText.text = items.Count == 0
+                    ? $"{GifteeName} hasn't written a wishlist yet. Gift ideas will be more general."
+                    : string.Join("\n", items.Select(i => "• " + i));
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Reveal] giftee wishlist: " + e.Message);
+                if (gifteeWishlistText != null) gifteeWishlistText.text = "Couldn't open their wishlist right now.";
+            }
+        }
+
+        async void OnGiftIdeas()
+        {
+            if (giftIdeasButton == null) return;
+            giftIdeasButton.interactable = false;
+            if (giftIdeasText != null) giftIdeasText.text = "Asking for ideas…";
+            try
+            {
+                var ideas = await _api.GiftIdeasAsync(_group.id);
+                if (this == null || giftIdeasText == null) return;
+                giftIdeasText.text = ideas.Count == 0
+                    ? $"No ideas this time. {GifteeName} may not have a wishlist yet."
+                    : "Gift ideas\n" + string.Join("\n", ideas.Select(i => "• " + i));
+            }
+            catch (ApiException e) when (e.ErrorType == "NotRevealed" || e.ErrorType == "NoAssignment")
+            {
+                if (giftIdeasText != null) giftIdeasText.text = e.Message; // these two are written for players
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Reveal] gift ideas: " + e.Message);
+                if (giftIdeasText != null) giftIdeasText.text = "Couldn't get ideas right now. Try again in a moment.";
+            }
+            finally
+            {
+                if (this != null && giftIdeasButton != null) giftIdeasButton.interactable = true;
             }
         }
 

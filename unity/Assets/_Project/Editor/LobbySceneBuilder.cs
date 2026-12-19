@@ -302,31 +302,21 @@ namespace SecretSanta.EditorTools
             Layout(wish, preferredWidth: 420, flexibleWidth: 1.3f, flexibleHeight: 1);
             wish.GetComponent<LayoutElement>().minWidth = 300;
             Heading("WishlistHeading", wish.transform, "Your wishlist", 28);
-            var privacy = Label("WishlistPrivacy", wish.transform, "Only you can see it.", 18, FontStyle.Italic,
+            var privacy = Label("WishlistPrivacy", wish.transform, "Only your Secret Santa sees it, after the kickoff.", 18, FontStyle.Italic,
                 TextAnchor.MiddleLeft);
             privacy.color = MutedText;
             privacy.GetComponent<LayoutElement>().minHeight = 24;
             screen.wishlistInput = MultiLineInput("WishlistInput", wish.transform,
                 "One wish per line, e.g.\nbooks\nfilter coffee\nwarm socks", 220);
             var wishlistNotice = Label("WishlistAiNotice", wish.transform,
-                "Gift ideas come from an AI (Google Gemini for now), so your wishes are sent to it. Leave out personal details like your address or phone number.",
+                "After the kickoff your Santa can ask an AI (Google Gemini for now) for gift ideas from your wishes, so leave out personal details like your address or phone number.",
                 17, FontStyle.Italic, TextAnchor.MiddleLeft);
             wishlistNotice.color = MutedText;
             wishlistNotice.GetComponent<LayoutElement>().minHeight = 24;
 
             var buttons = Row("Buttons", wish.transform, 520f, 12);
             screen.saveWishlistButton = Btn("Save", buttons.transform, "Save wishlist", look: ButtonLook.Pine);
-            screen.giftIdeasButton = Btn("GiftIdeas", buttons.transform, "Get gift ideas", look: ButtonLook.Gold);
-
-            var ideasNotice = Label("GiftIdeasAiNotice", wish.transform,
-                "Ideas are suggestions from an AI, based on the wishlist and your group's budget. Use your own judgement!",
-                17, FontStyle.Italic, TextAnchor.MiddleLeft);
-            ideasNotice.color = MutedText;
-            ideasNotice.GetComponent<LayoutElement>().minHeight = 24;
-
-            var (ideasScroll, ideasContent) = ScrollList("Ideas", wish.transform);
-            Layout(ideasScroll, flexibleHeight: 1, minHeight: 140);
-            screen.giftIdeasText = Label("IdeasText", ideasContent, "", 24, FontStyle.Normal, TextAnchor.UpperLeft);
+            // gift ideas live on the Reveal screen now: they're for your giftee, after the kickoff (#46)
 
             detail.SetActive(false);
         }

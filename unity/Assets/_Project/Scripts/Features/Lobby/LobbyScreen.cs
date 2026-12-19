@@ -134,7 +134,7 @@ namespace SecretSanta.Features.Lobby
             joinButton.onClick.AddListener(OnJoin);
             copyIdButton.onClick.AddListener(OnCopyId);
             saveWishlistButton.onClick.AddListener(OnSaveWishlist);
-            giftIdeasButton.onClick.AddListener(OnGiftIdeas);
+            if (giftIdeasButton != null) giftIdeasButton.onClick.AddListener(OnGiftIdeas); // older scenes only
             if (runDrawButton != null) runDrawButton.onClick.AddListener(OnRunDraw);
             if (revealInOneMinButton != null) revealInOneMinButton.onClick.AddListener(OnRevealInOneMinute);
             if (openRevealButton != null) openRevealButton.onClick.AddListener(OnOpenReveal);
@@ -275,7 +275,7 @@ namespace SecretSanta.Features.Lobby
 
             _savedItems = new List<string>();
             wishlistInput.text = "";
-            giftIdeasText.text = "";
+            if (giftIdeasText != null) giftIdeasText.text = "";
 
             if (group == null) return;
             _ = LoadWishlist(group.id);
@@ -869,7 +869,7 @@ namespace SecretSanta.Features.Lobby
             _busy = Mathf.Max(0, _busy + delta);
             var idle = _busy == 0;
             foreach (var b in new[] { refreshButton, createButton, joinButton, giftIdeasButton })
-                b.interactable = idle;
+                if (b != null) b.interactable = idle;
             saveWishlistButton.interactable = idle && _selected != null && _selected.status != GroupStatus.REVEALED;
             if (_selected != null) RefreshDrawControls(_selected);
             foreach (var b in _groupButtons) b.interactable = idle;

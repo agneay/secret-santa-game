@@ -37,6 +37,9 @@ namespace SecretSanta.Api
             "mutation SaveWishlist($groupId: ID!, $items: [String!]!) { " +
             "saveWishlist(groupId: $groupId, items: $items) { " + WishlistFields + " } }";
 
+        const string MyGifteeWishlistQuery =
+            "query MyGifteeWishlist($groupId: ID!) { myGifteeWishlist(groupId: $groupId) { " + WishlistFields + " } }";
+
         const string GiftIdeasQuery =
             "query GiftIdeas($groupId: ID!) { giftIdeas(groupId: $groupId) }";
 
@@ -98,6 +101,9 @@ namespace SecretSanta.Api
 
         public Task<Wishlist> MyWishlistAsync(string groupId) =>
             _gql.ExecuteAsync<Wishlist>(MyWishlistQuery, new { groupId }, "myWishlist");
+
+        public Task<Wishlist> MyGifteeWishlistAsync(string groupId) =>
+            _gql.ExecuteAsync<Wishlist>(MyGifteeWishlistQuery, new { groupId }, "myGifteeWishlist");
 
         public Task<Wishlist> SaveWishlistAsync(string groupId, IReadOnlyList<string> items) =>
             _gql.ExecuteAsync<Wishlist>(SaveWishlistMutation, new { groupId, items }, "saveWishlist");

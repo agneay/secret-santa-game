@@ -102,6 +102,22 @@ namespace SecretSanta.Dev
             yield return Settle(3f);
             yield return CaptureAll("4-reveal");
 
+            // unwrap: the match, plus the giftee's wishlist and gift ideas (#46)
+            if (Services.Api is MockSecretSantaApi mockApi && GameContext.SelectedGroup != null)
+                yield return Await(mockApi.TriggerMockRevealAsync(GameContext.SelectedGroup.id));
+            var reveal = FindAnyObjectByType<SecretSanta.Features.Reveal.RevealScreen>();
+            if (reveal != null && reveal.revealButton != null && reveal.revealButton.gameObject.activeInHierarchy)
+            {
+                reveal.revealButton.onClick.Invoke();
+                yield return Settle(6f);
+                if (reveal.giftIdeasButton != null && reveal.giftIdeasButton.gameObject.activeInHierarchy)
+                {
+                    reveal.giftIdeasButton.onClick.Invoke();
+                    yield return Settle(2.5f);
+                }
+                yield return CaptureAll("4b-reveal-open");
+            }
+
             SceneManager.LoadScene(SecretSanta.Features.Party.PartyScreen.SceneName);
             yield return Settle(3f);
             yield return CaptureAll("5-party");
